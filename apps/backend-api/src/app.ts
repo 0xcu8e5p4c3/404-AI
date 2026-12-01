@@ -1,5 +1,7 @@
+import { registerOfficeStatic } from './office-static.js'
 import Fastify, { LogController, type FastifyReply, type FastifyRequest } from 'fastify'
 import rateLimit from '@fastify/rate-limit'
+import websocket from '@fastify/websocket'
 import type pg from 'pg'
 import { z } from 'zod'
 import { exchangeTelegram, getActor } from './auth.js'
@@ -7,6 +9,10 @@ import { audit, idempotent, page, projectForWrite, requireRow, taskEvent } from 
 import { ApiError, transaction } from './database.js'
 import { registerDrive } from './drive-routes.js'
 import { registerProduction } from './production-routes.js'
+import { registerOffice, type TelegramSettings } from './office-routes.js'
+import { registerContent } from './content-routes.js'
+import { registerPublishing } from './publishing-routes.js'
+import { registerOperations } from './operations-routes.js'
 import { registerEmployees } from './employee-routes.js'
 import type { DriveSettings } from './google-oauth.js'
 
@@ -37,7 +43,7 @@ const taskQuery = pagination.extend({ project_id: uuid })
 const actionBody = z.strictObject({ version: z.number().int().min(1) })
 const keyHeader = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/)
 
-type Settings = { botToken: string; ownerId: string; logger?: boolean; drive?: DriveSettings; driveFetch?: typeof fetch }
+type Settings = { botToken: string; ownerId: string; logger?: boolean; drive?: DriveSettings; driveFetch?: typeof fetch; telegram?: TelegramSettings; workflowToken?: string }
 type Work = (client: pg.PoolClient, actor: string) => Promise<unknown>
 
 function output(request: FastifyRequest, data: unknown, error: unknown = null) {
@@ -213,8 +219,14 @@ export function buildApp(pool: pg.Pool, settings: Settings) {
       })
     })
   }
+  registerOfficeStatic(app)
   registerDrive(app, pool, settings.ownerId, settings.drive, settings.driveFetch)
   registerProduction(app, pool, settings.ownerId)
+  registerContent(app, pool, settings.ownerId)
+  registerPublishing(app, pool, settings.ownerId)
+  registerOperations(app, pool, settings.ownerId, settings.workflowToken)
+  app.register(websocket,{options:{maxPayload:1024}})
+  app.register(async office=>registerOffice(office,pool,settings.ownerId,settings.telegram))
   registerEmployees(app, pool, settings.ownerId)
   return app
 }

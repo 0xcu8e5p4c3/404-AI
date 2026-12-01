@@ -1,0 +1,16 @@
+export type Resource = Record<string,unknown> & {id:string}
+export type Employee = {id:string;slug:string;name:string;role:string;status:string;task_id:string|null;task_title:string|null}
+export type Snapshot = {project:{id:string;name:string;paused_at:string|null};employees:Employee[];
+  renders:{id:string;state:string;progress:number}[];activity:{id:string;event_type:string;created_at:string}[]}
+declare global {
+  interface Window {Telegram?: {WebApp?:{initData:string;ready():void;expand():void}}}
+}
+export async function api<T>(path:string, token?:string, body?:unknown):Promise<T>{
+  const res=await fetch('/api/v1'+path,{method:body===undefined?'GET':'POST',
+    headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body===undefined?{}:{
+      'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID(),
+    })},body:body===undefined?undefined:JSON.stringify(body)})
+  const payload=await res.json()
+  if(!res.ok)throw new Error(payload.error?.message??'Permintaan gagal.')
+  return payload.data
+}

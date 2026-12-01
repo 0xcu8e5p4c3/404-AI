@@ -1,0 +1,15 @@
+{
+  "name": "WF-015 v1 - Weekly performance report",
+  "active": false,
+  "nodes": [
+    {"id":"schedule","name":"Monday 08:00","type":"n8n-nodes-base.scheduleTrigger","typeVersion":1.2,
+     "position":[0,0],"parameters":{"rule":{"interval":[{"field":"cronExpression","expression":"0 8 * * 1"}]}}},
+    {"id":"report","name":"Persist project report","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,
+     "position":[250,0],"retryOnFail":true,"maxTries":3,"waitBetweenTries":2000,
+     "parameters":{"method":"POST","url":"={{ $vars.NEXUS_URL + '/api/v1/internal/workflows/WF-015/runs' }}",
+       "authentication":"genericCredentialType","genericAuthType":"httpHeaderAuth","sendBody":true,
+       "specifyBody":"json","jsonBody":"={{ { project_id: $vars.NEXUS_PROJECT_ID } }}","options":{"timeout":15000}}}
+  ],
+  "connections":{"Monday 08:00":{"main":[[{"node":"Persist project report","type":"main","index":0}]]}},
+  "settings":{"timezone":"Asia/Jakarta","executionTimeout":90}
+}

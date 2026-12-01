@@ -61,7 +61,7 @@ export async function checkVideo(path: string, duration: number, cues: Cue[], si
 
 export async function produce(options: {
   document: SceneDocument; root: string; assets: Record<string,string>; elevenKey: string; model: string
-  signal: AbortSignal; notify: (progress: number) => void; authorize: () => Promise<void>; voice?: typeof synthesize
+  signal: AbortSignal; notify: (progress: number) => void; authorize: (scene: SceneDocument['scenes'][number]) => Promise<void>; voice?: typeof synthesize
 }) {
   const { document, root, assets, elevenKey, model, signal, notify } = options
   const publicDir = join(root, 'public')
@@ -71,7 +71,7 @@ export async function produce(options: {
   let duration = 0
   for (const [index, scene] of document.scenes.entries()) {
     signal.throwIfAborted()
-    await options.authorize()
+    await options.authorize(scene)
     const voice = await (options.voice ?? synthesize)(document.voiceId, scene.narration, elevenKey, model, signal)
     const sceneDuration = scene.durationFrames / fps
     const source = join(root, `voice-${index}.mp3`)

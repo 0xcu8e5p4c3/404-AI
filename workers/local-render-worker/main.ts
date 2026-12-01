@@ -16,6 +16,7 @@ const config = z.object({
   DATABASE_URL: z.url(), TELEGRAM_OWNER_ID: z.string().regex(/^[1-9]\d*$/),
   DRIVE_CLIENT_ID: z.string().min(1), DRIVE_CLIENT_SECRET: z.string().min(1), DRIVE_REDIRECT_URI: z.url(),
   DRIVE_ENCRYPTION_KEY: z.string().regex(/^[0-9a-f]{64}$/i), ELEVENLABS_API_KEY: z.string().min(1),
+  VOICE_MONTHLY_CHARACTER_LIMIT: z.coerce.number().int().nonnegative().default(0),
   ELEVENLABS_MODEL: z.string().default('eleven_flash_v2_5'),
 }).safeParse(process.env)
 if (!config.success) {
@@ -72,7 +73,22 @@ async function processJob(job: RenderJob, queue: RenderQueue, actor: string) {
       }
     }
     const media = await produce({ document,root,assets,elevenKey:env.ELEVENLABS_API_KEY,model:env.ELEVENLABS_MODEL,signal,
-      notify: value => { progress = value }, authorize: () => queue.heartbeat(job,progress) })
+      notify: value => { progress = value }, authorize: async scene => {
+        await queue.heartbeat(job,progress)
+        await transaction(pool,async client=>{
+          const guard=await client.query(
+            'select id from nexus.projects where id=$1 and paused_at is null and archived_at is null for update',[job.project_id])
+          if(!guard.rowCount)throw new Error('PROJECT_NOT_ACTIVE')
+          const {rows}=await client.query<{total:string}>(
+            `select coalesce(sum(characters),0)::text total from nexus.voice_usage
+             where project_id=$1 and created_at>=date_trunc('month',now(),'UTC')`,[job.project_id])
+          const count=[...scene.narration].length
+          if(Number(rows[0].total)+count>env.VOICE_MONTHLY_CHARACTER_LIMIT)throw new Error('VOICE_USAGE_LIMIT')
+          await client.query(
+            `insert into nexus.voice_usage(project_id,render_job_id,attempt,scene_id,characters) values($1,$2,$3,$4,$5)`,
+            [job.project_id,job.id,job.attempt,scene.id,count])
+        },actor)
+      } })
     const output = [
       ['FINAL','video/mp4','final.mp4',media.video], ['AUDIO','audio/wav','voice.wav',media.audio],
       ['SUBTITLE','application/x-subrip','subtitle.srt',media.srt], ['SUBTITLE','text/x-ssa','subtitle.ass',media.ass],
@@ -95,7 +111,7 @@ async function processJob(job: RenderJob, queue: RenderQueue, actor: string) {
     console.log('Render verified',job.id)
   } catch (error) {
     const permanent = ['NARRATION_TOO_LONG','QC_FAILED','INVALID_ALIGNMENT','VOICE_REJECTED','OUTPUT_TOO_LARGE',
-      'ASSET_MISSING','ASSET_CHECKSUM_FAILED','DRIVE_NOT_CONNECTED','DRIVE_REAUTHORIZE']
+      'VOICE_USAGE_LIMIT','ASSET_MISSING','ASSET_CHECKSUM_FAILED','DRIVE_NOT_CONNECTED','DRIVE_REAUTHORIZE']
     const raw = error instanceof ApiError ? error.code : error instanceof Error ? error.message : ''
     const code = permanent.includes(raw) ? raw : 'RENDER_UNAVAILABLE'
     await queue.settle(job,{errorCode:code,retry:!permanent.includes(code)}).catch(() => {})

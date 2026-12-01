@@ -17,7 +17,7 @@ export class EmployeeEngine {
     const work = await transaction(this.pool, async client => {
       // Lock the project first so dispatch, assignment, approval, and worker settlement share the same order.
       const { rows } = await client.query<{id:string}>(
-        `select p.id from nexus.projects p where p.archived_at is null
+        `select p.id from nexus.projects p where p.archived_at is null and p.paused_at is null
          and exists(select 1 from nexus.employee_runs r where r.project_id=p.id and r.owner_id=$1
            and (r.status='queued' or (r.status='running' and r.lease_expires_at<=now())))
          order by (select min(r.created_at) from nexus.employee_runs r where r.project_id=p.id and r.owner_id=$1

@@ -157,6 +157,14 @@ export function registerProduction(app: FastifyInstance, pool: pg.Pool, ownerId:
     return write(request, reply, `render.create:${input.project_id}`, input, async (client, actor) => {
       await projectForWrite(client,input.project_id)
       await requireRow(client,'select id from nexus.channels where project_id=$1 and id=$2',[input.project_id,input.channel_id])
+      const content = await client.query('select id from nexus.content_items where id=$1 and project_id=$2 and channel_id=$3',
+        [input.content_id,input.project_id,input.channel_id])
+      if (content.rowCount) {
+        const approved=await client.query(`select 1 from nexus.script_versions s join nexus.content_items i on i.id=s.content_id
+          where s.content_id=$1 and s.content_revision=i.revision and s.approved_at is not null and s.scene=$2::jsonb
+          and s.version=(select max(version) from nexus.script_versions where content_id=$1)`,[input.content_id,input.scene])
+        if(!approved.rowCount)throw new ApiError(409,'SCRIPT_APPROVAL_REQUIRED','Gunakan snapshot naskah terbaru yang telah disetujui.')
+      }
       const result = await client.query(
         `insert into nexus.render_jobs(project_id,channel_id,content_id,manifest)
          values($1,$2,$3,$4) returning id,project_id,channel_id,content_id,state,progress,created_at`,

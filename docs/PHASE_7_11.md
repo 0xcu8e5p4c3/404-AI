@@ -1,0 +1,49 @@
+# Phase 7–11 — Content Factory hingga hardening
+
+Versi 0.11.0 · 1 Desember 2026.
+
+## Phase 7 — Content Factory
+
+1. Aktifkan penugasan Sasa dan Fajar untuk project. Sasa dapat menerima brief melalui `POST /api/v1/content-plans/generate`, dengan `project_id`, `channel_id`, `start_date`, dan `brief`. Prompt memakai daftar judul terakhir. Pekerjaan mengikuti AI Worker dan limit Phase 6.
+2. Review keluaran melalui endpoint `employee-runs` dan keputusan Owner yang sudah ada. Simpan kalender melalui `POST /api/v1/content-plans` dengan scope dan `source_run_id` hasil yang disetujui, atau langsung sertakan tujuh `items` berisi `title` dan `brief`. Draft model yang gagal validasi harus dirapikan di jalur manual. Sistem menolak judul duplikat pada kalender yang berdekatan dan baris jadwal yang tumpang tindih pada channel yang sama.
+3. Setujui rencana lewat `POST /api/v1/content-plans/:id/approve`. `GET /api/v1/projects/:id/calendar?channel_id=…&from=YYYY-MM-DD` memberikan jendela tujuh hari. `POST /api/v1/content/:id/revise` menerima `title`, `brief`, dan `revision` semula. Perubahan tersimpan per item dan versi lama tetap tersedia.
+4. `POST /api/v1/content/:id/scripts/generate` mengirim brief terbaru ke Fajar dengan `voice_id`. Impor output yang sudah direview melalui `POST /api/v1/content/:id/scripts` dengan `source_run_id`. Jalur manual menerima `content_revision`, `script`, serta `scene`. `GET /api/v1/content/:id/versions` menampilkan histori. Setujui versi terbaru melalui `POST /api/v1/content/:id/scripts/:version/approve`.
+5. Antrekan render dengan snapshot `scene` dari versi yang disetujui. Untuk item kalender, backend membandingkan snapshot render dengan versi terbaru yang disetujui. Revisi berikutnya membatalkan kelayakan snapshot lama untuk render baru atau publikasi. Jalur manifest yang berdiri sendiri dari Phase 4 tetap tersedia bagi prototipe.
+
+## Phase 8–9 — Telegram dan Virtual Office
+
+`npm run build` membangun backend serta Mini App. Jalankan `npm start`. Halaman kantor tersedia di `/office/` pada origin API yang sama. Login memerlukan Telegram Web App `initData` dan akun Owner yang dikonfigurasi. Mode browser biasa menampilkan instruksi membuka bot. Akses sesi disimpan di memori halaman.
+
+Set `TELEGRAM_WEBHOOK_SECRET` dan `TELEGRAM_MINI_APP_URL` pada deployment HTTPS. Daftarkan webhook `/api/v1/webhooks/telegram` lewat Bot API dengan secret token yang sama dan izinkan update `message` serta `callback_query`. Set URL Mini App di bot. Bot hanya memproses akun Owner pada chat privat. Perintah mendukung `/status`, `/approvals`, `/notifikasi`, `/pause <project-id>`, dan `/resume <project-id>`. Tombol review Telegram berlaku untuk draft pekerja. Kalau draft terlalu panjang atau memerlukan output manual, lanjutkan review di Mini App. Putusan publikasi dilakukan melalui UI atau API publishing.
+
+Private chat memakai percakapan pekerja dan dispatcher Phase 6. Panel rapat menyimpan ringkasan dan dapat menghasilkan task. Sinkronisasi percakapan grup Telegram serta moderasi rapat otomatis masih belum tersedia. Notifikasi disimpan di PostgreSQL dan bisa dibaca dari Mini App atau `/notifikasi`; pengiriman proaktif belum dipasang.
+
+Denah Phaser mempunyai delapan ruangan pekerja dan ruang rapat. Snapshot WebSocket diotorisasi dengan sesi aktif dan data project. Snapshot diperbarui saat status persisten berubah. UI melakukan polling HTTP saat koneksi WebSocket putus. Phaser dimuat terpisah saat panel kantor dibuka. Panel Kalender, Produksi, Tim, Aset, Publikasi dan Laporan memakai API yang sama. Editor naskah dan storyboard menerima Scene JSON.
+
+## Phase 10 — Publishing Center
+
+1. Buat akun tujuan dengan `POST /api/v1/social-accounts`. Gunakan ID channel YouTube, ID akun Instagram profesional, atau ID Facebook Page sesuai platform. Daftar akun ada di `GET /api/v1/projects/:id/social-accounts`.
+2. Setelah render yang masih berlaku lulus QC teknis, tinjau video dan catat hasil melalui `POST /api/v1/render-jobs/:id/creative-qc`. QC kreatif terkait dengan versi render dan bersifat satu putusan. Untuk mengganti video, pakai job render baru.
+3. Buat draft dengan `POST /api/v1/publishing-jobs`. Pilih akun yang sama channel-nya, render, artifact MP4 final, judul, caption, dan timestamp ber-offset. Untuk YouTube, isi `youtube_made_for_kids` dan `youtube_contains_synthetic_media` sesuai konten. Draft diblokir jika artifact bukan bagian dari hasil render resmi atau QC kreatif belum lulus.
+4. Owner menyetujui lewat `POST /api/v1/publishing-jobs/:id/decision`. Draft bisa ditolak, dan approval bisa dibatalkan selama job belum diklaim. Snapshot publikasi mencakup akun, video, metadata, deklarasi dan jadwal. Worker memeriksa kembali pause serta versi naskah sebelum panggilan upload/publish.
+5. Jalankan `npm run worker:publish` hanya pada komputer tepercaya setelah mengisi `PUBLISHING_ENABLED=true`, pengaturan Drive, dan `PUBLISHING_ACCOUNT_TOKENS`. Bentuk secret berupa objek JSON dari kunci `platform:external_account_id` ke access token. Worker memakai token yang diotorisasi operator dan tidak melakukan refresh otomatis. Gunakan `META_GRAPH_VERSION` sesuai versi yang didukung app Meta. Identitas dan izin aktual aplikasi platform harus diverifikasi.
+6. Worker mengirim video melalui API resmi yang dikonfigurasi dan memverifikasi status publik. Jika upload mungkin sudah diterima tetapi tidak menghasilkan ID yang tersimpan, status menjadi `needs_review`. Cek akun platform. Jika post ditemukan, masukkan ID melalui `POST /api/v1/publishing-jobs/:id/reconcile`. Worker hanya menjalankan verifikasi untuk alur tersebut. Jika post tidak ditemukan, operator perlu menyelesaikan kasusnya sebelum menyiapkan publikasi baru.
+
+Belum ada posting nyata. Tes platform memakai fixture HTTP. YouTube dapat membatasi visibility app yang belum diaudit. Meta membutuhkan akun profesional/Page dan izin produk yang sesuai. Akses live masih harus dibuktikan pada akun uji sebelum pengoperasian publik.
+
+## Phase 11 — Operasi, backup dan deployment
+
+- Health dan readiness tersedia pada `/healthz` dan `/readyz`. Gunakan readiness untuk monitor koneksi database dan health untuk liveness.
+- `GET /api/v1/projects/:id/reports?days=1|7|30` menampilkan hitungan pekerjaan, render, publikasi, penggunaan token dan karakter voice. `GET /api/v1/projects/:id/activity` menyediakan audit yang dibatasi project.
+- `POST /api/v1/operations/stop-all` menjeda project yang dapat dikendalikan Owner. Worker mengecek pause sebelum klaim dan pada checkpoint side effect yang relevan. Permintaan yang sudah dikirim ke provider bisa diselesaikan oleh platform, sehingga operator perlu membaca status sebelum bertindak lagi.
+- Set `AI_DAILY_CALL_LIMIT` dan `AI_MONTHLY_CALL_LIMIT` sesuai kapasitas Ollama. Set `VOICE_MONTHLY_CHARACTER_LIMIT` positif hanya setelah Owner menyetujui kuota. Worker mereservasi jumlah karakter per scene dan attempt sebelum panggilan ElevenLabs. Reservation konservatif dapat menghitung panggilan gagal. Laporan menyatakan unit pemakaian, sementara biaya uang mengikuti tarif dan tagihan provider.
+- Template n8n `n8n/workflows/WF-015-weekly-report.json` menyiapkan ringkasan minggu lalu. Impor dalam keadaan nonaktif, set `NEXUS_URL` dan `NEXUS_PROJECT_ID` sebagai variabel n8n, ikat credential HTTP Header Auth bernama `Authorization` dengan nilai `Bearer <N8N_REPORT_TOKEN>`, lalu aktifkan pada instance yang disetujui. Endpoint hanya menerima credential laporan dengan scope data project milik Owner. Eksekusi berulang pada periode yang sama mengembalikan snapshot yang sama. Katalog workflow n8n selain WF-015 masih perlu dirakit atau diuji pada instance target.
+- Untuk backup PostgreSQL, jalankan `pg_dump --format=custom --file=/secure/path/nexus.dump "$MIGRATION_DATABASE_URL"` dari mesin operator. Simpan terenkripsi. Uji restore pada database terpisah dengan `pg_restore --exit-on-error --dbname="$RESTORE_DATABASE_URL" /secure/path/nexus.dump`. Siapkan role target terlebih dahulu. Database menyimpan metadata. Cadangkan media Drive melalui kebijakan akun Owner yang terpisah.
+- Untuk Render/VPS, jalankan `npm ci` dan `npm run build` di root, migrasikan melalui role operator, lalu jalankan `npm start` dengan role runtime non-bypass. Gunakan HTTPS, WebSocket upgrade pada reverse proxy, env terpisah, liveness checks dan penjadwalan restart. Jalankan render, AI, dan publishing worker sebagai proses terpisah. Pasang worker publikasi dalam keadaan nonaktif selama uji koneksi. Panduan dasar tersedia pada [DEPLOYMENT.md](DEPLOYMENT.md).
+- GitHub Actions menjalankan build, migrasi PostgreSQL 16 dan suite API. Render nyata dapat diikutsertakan dengan `NEXUS_TEST_RENDER=1` pada mesin yang menyediakan FFmpeg/FFprobe dan Chromium. Lakukan benchmark kapasitas worker pada mesin Owner sebelum menetapkan target volume. Baseline lokal satu klip fixture 30 detik bukan proyeksi kapasitas produksi.
+
+## Status verifikasi
+
+Aplikasi dibangun dan diuji terhadap PostgreSQL lokal. Pengujian meliputi persetujuan draft lewat Telegram fixture, snapshot WebSocket, revisi kalender, penguncian publikasi oleh QC dan persetujuan, serta rekonsiliasi tanpa upload ulang. Uji Chromium headless memeriksa layar mobile, login fixture, pembuatan project/channel, dan canvas Phaser. Backup PostgreSQL dipulihkan ke database terpisah. Adapter Google, Telegram, YouTube, Instagram, dan Facebook menggunakan respons fixture dalam pengujian integrasi. Validasi terhadap layanan live dan deployment permanen menunggu akses Owner.
+
+Build rilis lokal menerapkan 12 migrasi pada database kosong dan menjalankan sembilan pengujian tanpa skip, termasuk render video 30 detik. Baseline uji render dengan fixture di workspace sekitar 69 detik. Audit dependency produksi melaporkan nol advisory pada lockfile yang diuji. Bundle Phaser dimuat terpisah dan berukuran sekitar 332 kB terkompresi.

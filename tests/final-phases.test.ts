@@ -1,0 +1,226 @@
+import assert from 'node:assert/strict'
+import {createHash,createHmac,randomUUID} from 'node:crypto'
+import {once} from 'node:events'
+import test from 'node:test'
+import {buildApp} from '../apps/backend-api/src/app.js'
+import {createPool,transaction} from '../apps/backend-api/src/database.js'
+import {GoogleDrive} from '../apps/backend-api/src/google-drive.js'
+import {Platforms} from '../workers/publishing-worker/platforms.js'
+import {EmployeeEngine} from '../workers/ai-worker/engine.js'
+import {PublishingEngine} from '../workers/publishing-worker/engine.js'
+
+const dbUrl=process.env.TEST_DATABASE_URL
+test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reconciliation', {skip:!dbUrl},async t=>{
+  const pool=createPool(dbUrl!)
+  const botToken='fixture:final-telegram-token'
+  const secret='fixture_telegram_webhook_secret'
+  const ownerId=String(BigInt(Date.now())*1000n+BigInt(process.pid%1000))
+  const app=buildApp(pool,{botToken,ownerId,workflowToken:'fixture_workflow_token_32_chars_safe',telegram:{secret,miniAppUrl:'https://example.test/office/'}})
+  t.after(async()=>{await app.close();await pool.end()})
+  const data=new URLSearchParams({auth_date:String(Math.floor(Date.now()/1000)),query_id:randomUUID(),user:JSON.stringify({id:Number(ownerId)})})
+  data.sort()
+  const key=createHmac('sha256','WebAppData').update(botToken).digest()
+  data.set('hash',createHmac('sha256',key).update([...data].map(([k,v])=>`${k}=${v}`).join('\n')).digest('hex'))
+  const login=await app.inject({method:'POST',url:'/api/v1/auth/telegram',payload:{init_data:data.toString()}})
+  assert.equal(login.statusCode,200,login.body)
+  const token=login.json().data.access_token
+  const bearer={authorization:'Bearer '+token}
+  async function request(url:string,payload?:object,expected=payload===undefined?200:201){
+    const res=await app.inject({url,method:payload===undefined?'GET':'POST',payload,headers:{...bearer,'idempotency-key':randomUUID()}})
+    assert.equal(res.statusCode,expected,res.body)
+    return res.json().data
+  }
+  const project=(await request('/api/v1/projects',{name:'Final Phase'})).id
+  const channel=(await request(`/api/v1/projects/${project}/channels`,{name:'Nusantara'})).id
+  const prefix=`/api/v1/projects/${project}`
+  const plan={project_id:project,channel_id:channel,start_date:'2026-12-01',
+    items:Array.from({length:7},(_,i)=>({title:`Ide ${i+1}`,brief:`Arahan ${i+1}`}))}
+  const calendar=await request('/api/v1/content-plans',plan)
+  assert.equal(calendar.items.length,7)
+  const content=calendar.items[0].id
+  const siblings=calendar.items.slice(1).map((item:{id:string;revision:number})=>[item.id,item.revision])
+  const draft={content_revision:1,script:'Halo Nusantara',scene:{schemaVersion:1,scriptVersion:'local',voiceId:'fixture',watermark:'NEXUS',
+    scenes:[{id:'opening',durationFrames:900,narration:'Halo Nusantara',background:'#224466'}]}}
+  const contentPath='/api/v1/content/'+content
+  await request(contentPath+'/scripts',draft,409)
+  await request('/api/v1/content-plans/'+calendar.id+'/approve',{})
+  const script=await request(contentPath+'/scripts',draft)
+  const renderPayload={project_id:project,channel_id:channel,content_id:content,script_approved:true,scene:script.scene}
+  await request('/api/v1/render-jobs',renderPayload,409)
+  await request(contentPath+'/scripts/1/approve',{})
+  const render=await request('/api/v1/render-jobs',renderPayload)
+  await request(contentPath+'/revise',{title:'Ide pertama baru',brief:'Arahan revisi',revision:1})
+  const updated=await request(prefix+`/calendar?channel_id=${channel}&from=2026-12-01`)
+  assert.deepEqual(updated.slice(1).map((item:{id:string;revision:number})=>[item.id,item.revision]),siblings)
+  await request('/api/v1/render-jobs',renderPayload,409)
+  const next=await request(contentPath+'/scripts',{...draft,content_revision:2})
+  await request(contentPath+'/scripts/2/approve',{})
+  const verifiedRender=await request('/api/v1/render-jobs',{...renderPayload,scene:next.scene})
+  await request('/api/v1/render-jobs/'+render.id+'/creative-qc',{passed:true,note:'Bukan versi terbaru'},409)
+
+  const web=await app.inject('/office/')
+  assert.equal(web.statusCode,200,web.body)
+  assert.match(web.body,/NEXUS AI OFFICE/)
+  assert.equal((await app.inject(prefix+'/office')).statusCode,401)
+  const socket=await app.injectWS(prefix+'/events')
+  const response=once(socket,'message')
+  socket.send(token)
+  const [message]=await response
+  assert.equal(JSON.parse(String(message)).data.project.id,project)
+  socket.terminate()
+
+  const update={update_id:Math.floor(Date.now()/1000)*1000+process.pid%1000,message:{
+    from:{id:Number(ownerId)},chat:{id:Number(ownerId),type:'private'},text:'/status'}}
+  const webhook='/api/v1/webhooks/telegram'
+  assert.equal((await app.inject({method:'POST',url:webhook,payload:update})).statusCode,401)
+  const telegram=()=>app.inject({method:'POST',url:webhook,payload:update,headers:{'x-telegram-bot-api-secret-token':secret}})
+  const bot=await telegram()
+  assert.equal(bot.statusCode,200,bot.body)
+  assert.match(bot.json().text,/Final Phase/)
+  assert.deepEqual((await telegram()).json(),{ok:true})
+
+  const {rows}=await pool.query<{id:string}>('select id from nexus.users where telegram_id=$1',[ownerId])
+  const actor=rows[0].id
+  const roster=await request('/api/v1/employees?project_id='+project)
+  for(const slug of ['sasa','fajar']){
+    const employee=roster.find((it:{slug:string})=>it.slug===slug)
+    await request(`/api/v1/employees/${employee.id}/assignment`,{project_id:project,enabled:true})
+  }
+  const nextWeek={project_id:project,channel_id:channel,start_date:'2026-12-08'}
+  const weeklyDraft=await request('/api/v1/content-plans/generate',{...nextWeek,brief:'Buat tujuh judul baru'})
+  const draftWorker=new EmployeeEngine(pool,actor,{daily:2,monthly:2},{
+    name:'fixture',model:'fixture',
+    async draft(input){
+      if(input.employee.name==='Sasa')return {text:JSON.stringify(
+        Array.from({length:7},(_,i)=>({title:`Minggu kedua ${i+1}`,brief:'Draf kedua'}))),inputTokens:30,outputTokens:20}
+      return {text:JSON.stringify({script:'Draft Fajar',scene:draft.scene}),inputTokens:30,outputTokens:20}
+    },
+  })
+  const localSignal=new AbortController().signal
+  await request('/api/v1/content-plans',{...nextWeek,source_run_id:weeklyDraft.id},409)
+  assert.equal(await draftWorker.processOne(localSignal),true)
+  const reviewed=await request('/api/v1/employee-runs/'+weeklyDraft.id)
+  const list=await app.inject({method:'POST',url:webhook,
+    headers:{'x-telegram-bot-api-secret-token':secret},
+    payload:{...update,update_id:update.update_id+1,message:{...update.message,text:'/approvals'}}})
+  assert.equal(list.statusCode,200,list.body)
+  const approve=list.json().reply_markup.inline_keyboard[0][0].callback_data
+  assert.equal(approve,'ea:a:'+reviewed.approval.id)
+  const approved=await app.inject({method:'POST',url:webhook,headers:{'x-telegram-bot-api-secret-token':secret},
+    payload:{update_id:update.update_id+2,callback_query:{id:'fixture',from:update.message.from,
+      message:{chat:update.message.chat},data:approve}}})
+  assert.equal(approved.statusCode,200,approved.body)
+  assert.equal(approved.json().text,'Draft disetujui.')
+  const imported=await request('/api/v1/content-plans',{...nextWeek,source_run_id:weeklyDraft.id})
+  assert.equal(imported.items.length,7)
+  await request('/api/v1/content-plans/'+imported.id+'/approve',{})
+  const nextContent='/api/v1/content/'+imported.items[0].id
+  const scriptDraft=await request(nextContent+'/scripts/generate',{voice_id:'fixture'})
+  assert.equal(await draftWorker.processOne(localSignal),true)
+  const scriptReview=await request('/api/v1/employee-runs/'+scriptDraft.id)
+  await request('/api/v1/approvals/'+scriptReview.approval.id+'/decision',{decision:'approved'})
+  assert.equal((await request(nextContent+'/scripts',{source_run_id:scriptDraft.id})).script,'Draft Fajar')
+  const bytes=Buffer.from('fixture mp4 bytes')
+  const digest=createHash('sha256').update(bytes).digest('hex')
+  const media=await transaction(pool,async client=>{
+    const created=await client.query<{id:string}>(`insert into nexus.file_artifacts
+      (actor_id,project_id,channel_id,idempotency_key,fingerprint,name,mime_type,size_bytes,sha256,category,content_id,drive_id,verified_at)
+      values($1,$2,$3,$4,'fixture','final.mp4','video/mp4',$5,$6,'FINAL',$7,$8,now()) returning id`,
+      [actor,project,channel,randomUUID(),bytes.length,digest,content,randomUUID()])
+    const file=created.rows[0].id
+    await client.query("update nexus.render_jobs set state='verified',result=$2 where id=$1",
+      [verifiedRender.id,{artifacts:[{id:file}],qc:{technical:'passed'}}])
+    return file
+  },actor)
+  const external='UC'+ 'A'.repeat(22)
+  const account=await request('/api/v1/social-accounts',{project_id:project,channel_id:channel,platform:'youtube',
+    external_account_id:external,label:'Fixture Channel'})
+  const jobInput={account_id:account.id,render_job_id:verifiedRender.id,artifact_id:media,title:'Video pertama',
+    caption:'Caption fixture',youtube_made_for_kids:false,youtube_contains_synthetic_media:false,scheduled_at:'2026-11-01T09:00:00+07:00'}
+  await request('/api/v1/publishing-jobs',jobInput,409)
+  await request('/api/v1/render-jobs/'+verifiedRender.id+'/creative-qc',{passed:true,note:'Lulus tinjauan fixture'})
+  const publish=await request('/api/v1/publishing-jobs',jobInput)
+  assert.equal(publish.state,'draft')
+
+  let upload=0
+  let checks=0
+  const remote='Abcd1234_ef'
+  const platforms=new Platforms('v24.0',async (target,opts)=>{
+    const url=new URL(String(target))
+    if(url.pathname.endsWith('/channels'))return Response.json({items:[{id:external}]})
+    if(opts?.method==='POST')return new Response(null,{headers:{location:'https://www.googleapis.com/upload/youtube/v3/videos?upload_id=test'}})
+    if(opts?.method==='PUT'){upload++;throw new Error('Connection closed after upload')}
+    checks++
+    return Response.json({items:[{snippet:{channelId:external},status:{uploadStatus:'processed',privacyStatus:'public'}}]})
+  })
+  const adapter=new GoogleDrive('fixture', async()=>new Response(new Uint8Array(bytes)))
+  const engine=new PublishingEngine(pool,actor,platforms,async()=>adapter,()=> 'fixture-token')
+  const signal=new AbortController().signal
+  assert.equal(await engine.once(signal),false)
+  await request('/api/v1/publishing-jobs/'+publish.id+'/decision',{decision:'approved'})
+  await request(prefix+'/control',{action:'pause'},200)
+  assert.equal(await engine.once(signal),false)
+  await request(prefix+'/control',{action:'resume'},200)
+  assert.equal(await engine.once(signal),true)
+  assert.equal((await request('/api/v1/publishing-jobs/'+publish.id)).state,'needs_review')
+  assert.equal(await engine.once(signal),false)
+  assert.equal(upload,1)
+  await request('/api/v1/publishing-jobs/'+publish.id+'/reconcile',{external_post_id:remote})
+  assert.equal(await engine.once(signal),true)
+  assert.equal(upload,1)
+  assert.equal(checks,1)
+  assert.equal((await request('/api/v1/publishing-jobs/'+publish.id)).state,'published')
+  const report=await request(prefix+'/reports')
+  assert.equal(report.publications,1)
+  const workflow=()=>app.inject({method:'POST',url:'/api/v1/internal/workflows/WF-015/runs',
+    headers:{authorization:'Bearer fixture_workflow_token_32_chars_safe'},payload:{project_id:project}})
+  const weekly=await workflow()
+  assert.equal(weekly.statusCode,200,weekly.body)
+  assert.equal((await workflow()).json().data.id,weekly.json().data.id)
+})
+
+test('Meta Reels adapters prepare, upload, publish once, and verify ownership',async()=>{
+  const writes:string[]=[]
+  const adapter=new Platforms('v24.0',async (raw,options)=>{
+    const target=new URL(String(raw))
+    const body=options?.body
+    const params=body instanceof URLSearchParams?body:new URLSearchParams()
+    const method=options?.method??'GET'
+    if(target.host==='rupload.facebook.com'){
+      assert.equal(new Headers(options?.headers).get('Authorization'),'OAuth fixture')
+      assert.equal(new Headers(options?.headers).get('file_size'),'5')
+      writes.push('upload:'+target.pathname)
+      return Response.json({success:true})
+    }
+    const route=target.pathname.replace('/v24.0/','')
+    if(route==='12/media')return Response.json({id:'21',uri:'https://rupload.facebook.com/ig-api-upload/21'})
+    if(route==='21')return Response.json({status_code:'FINISHED'})
+    if(route==='12/media_publish'){
+      assert.equal(method,'POST')
+      assert.equal(params.get('creation_id'),'21')
+      writes.push('instagram:publish')
+      return Response.json({id:'31'})
+    }
+    if(route==='31')return Response.json({id:'31',owner:{id:'12'},permalink:'https://www.instagram.com/reel/demo'})
+    if(route==='me')return Response.json({id:'44'})
+    if(route==='44/video_reels'&&params.get('upload_phase')==='start'){
+      return Response.json({video_id:'54',upload_url:'https://rupload.facebook.com/video-upload/v24.0/54'})
+    }
+    if(route==='44/video_reels'&&params.get('upload_phase')==='finish'){
+      assert.equal(params.get('video_id'),'54')
+      assert.equal(params.get('video_state'),'PUBLISHED')
+      writes.push('facebook:publish')
+      return Response.json({success:true})
+    }
+    if(route==='54')return Response.json({id:'54',from:{id:'44'},status:{video_status:'ready',publishing_phase:{publish_status:'published'}},permalink_url:'/reel/54'})
+    throw new Error('Unexpected fixture route')
+  })
+  const signal=new AbortController().signal
+  const fixture={title:'Test',caption:'Klip fixture',bytes:Buffer.from('12345')}
+  const ig=await adapter.publish({...fixture,platform:'instagram',account:'12'},'fixture',signal,async()=>{})
+  assert.equal((await adapter.verify('instagram',ig,'12','fixture',signal)).state,'published')
+  assert.equal((await adapter.verify('instagram',ig,'99','fixture',signal)).state,'failed')
+  const fb=await adapter.publish({...fixture,platform:'facebook',account:'44'},'fixture',signal,async()=>{})
+  assert.equal((await adapter.verify('facebook',fb,'44','fixture',signal)).state,'published')
+  assert.deepEqual(writes,['upload:/ig-api-upload/21','instagram:publish','upload:/video-upload/v24.0/54','facebook:publish'])
+})

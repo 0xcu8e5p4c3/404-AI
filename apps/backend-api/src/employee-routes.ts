@@ -169,33 +169,38 @@ export function registerEmployees(app: FastifyInstance, pool: pg.Pool, ownerId: 
       manual_output:instructions.optional(),
     }).strict().parse(request.body)
     return write(request,reply,`approval.decision:${id}`,input,async (client,actor) => {
-      const result = await client.query<{id:string;project_id:string;run_id:string;task_id:string;output:string|null;conversation_id:string}>(
-        `select a.id,a.project_id,a.run_id,r.task_id,r.output,r.conversation_id from nexus.approval_requests a
-         join nexus.employee_runs r on r.id=a.run_id where a.id=$1 and r.owner_id=nexus.actor()`,[id])
-      const item = result.rows[0]
-      if (!item) throw new ApiError(404,'NOT_FOUND','Persetujuan tidak ditemukan.')
-      await projectForWrite(client,item.project_id)
-      if (input.manual_output && (item.output || input.decision !== 'approved')) {
-        throw new ApiError(400,'MANUAL_OUTPUT_INVALID','Output manual hanya untuk persetujuan tanpa draft.')
-      }
-      if (input.decision === 'approved' && !item.output && !input.manual_output) {
-        throw new ApiError(400,'OUTPUT_REQUIRED','Sertakan output manual untuk pekerjaan yang tidak memiliki draft.')
-      }
-      const changed = await client.query(
-        "update nexus.approval_requests set state=$2,decided_at=now() where id=$1 and state='pending'",[id,input.decision])
-      if (!changed.rowCount) throw new ApiError(409,'ALREADY_DECIDED','Persetujuan sudah diputuskan.')
-      const state = input.decision === 'approved' ? 'completed' : 'cancelled'
-      await client.query("update nexus.employee_runs set status=$2,output=coalesce(output,$3),updated_at=now() where id=$1",
-        [item.run_id,state,input.manual_output])
-      const task = await requireRow(client,
-        `update nexus.tasks set status=$2,version=version+1,updated_at=now()
-         where id=$1 and status='awaiting_approval' returning *`,[item.task_id,state])
-      await client.query(
-        'insert into nexus.approval_events(project_id,approval_id,actor_id,decision,reason) values($1,$2,$3,$4,$5)',
-        [item.project_id,id,actor,input.decision,input.reason])
-      await taskEvent(client,actor,task,`approval.${input.decision}`)
-      await audit(client,actor,item.project_id,`approval.${input.decision}`,id,request.id)
-      return { id,state:input.decision }
+      return decideEmployeeApproval(client,actor,id,input,request.id)
     })
   })
+}
+
+export async function decideEmployeeApproval(client:pg.PoolClient,actor:string,id:string,
+  input:{decision:'approved'|'rejected';reason:string;manual_output?:string},requestId:string){
+  const result = await client.query<{id:string;project_id:string;run_id:string;task_id:string;output:string|null;conversation_id:string}>(
+    `select a.id,a.project_id,a.run_id,r.task_id,r.output,r.conversation_id from nexus.approval_requests a
+     join nexus.employee_runs r on r.id=a.run_id where a.id=$1 and r.owner_id=nexus.actor()`,[id])
+  const item = result.rows[0]
+  if (!item) throw new ApiError(404,'NOT_FOUND','Persetujuan tidak ditemukan.')
+  await projectForWrite(client,item.project_id)
+  if (input.manual_output && (item.output || input.decision !== 'approved')) {
+    throw new ApiError(400,'MANUAL_OUTPUT_INVALID','Output manual hanya untuk persetujuan tanpa draft.')
+  }
+  if (input.decision === 'approved' && !item.output && !input.manual_output) {
+    throw new ApiError(400,'OUTPUT_REQUIRED','Sertakan output manual untuk pekerjaan yang tidak memiliki draft.')
+  }
+  const changed = await client.query(
+    "update nexus.approval_requests set state=$2,decided_at=now() where id=$1 and state='pending'",[id,input.decision])
+  if (!changed.rowCount) throw new ApiError(409,'ALREADY_DECIDED','Persetujuan sudah diputuskan.')
+  const state = input.decision === 'approved' ? 'completed' : 'cancelled'
+  await client.query("update nexus.employee_runs set status=$2,output=coalesce(output,$3),updated_at=now() where id=$1",
+    [item.run_id,state,input.manual_output])
+  const task = await requireRow(client,
+    `update nexus.tasks set status=$2,version=version+1,updated_at=now()
+     where id=$1 and status='awaiting_approval' returning *`,[item.task_id,state])
+  await client.query(
+    'insert into nexus.approval_events(project_id,approval_id,actor_id,decision,reason) values($1,$2,$3,$4,$5)',
+    [item.project_id,id,actor,input.decision,input.reason])
+  await taskEvent(client,actor,task,`approval.${input.decision}`)
+  await audit(client,actor,item.project_id,`approval.${input.decision}`,id,requestId)
+  return { id,state:input.decision }
 }

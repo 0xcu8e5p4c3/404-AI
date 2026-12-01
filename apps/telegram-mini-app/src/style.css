@@ -1,0 +1,34 @@
+:root{font:15px/1.5 Inter,system-ui,sans-serif;color:#edf3ff;background:#111722;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0}button,input,select,textarea{font:inherit}
+.shell{max-width:1520px;min-height:100vh;margin:auto;display:grid;grid-template-columns:200px minmax(0,1fr)}
+aside{background:#141d2a;border-right:1px solid #293747;padding:28px 17px}
+.brand{display:flex;align-items:center;gap:12px;padding:0 7px 30px;font-weight:800;letter-spacing:.04em}
+.brand small{display:block;color:#8ba1b6;font-size:10px;letter-spacing:.12em}
+.mark{display:grid;place-items:center;background:#74e0b5;color:#102724;font-weight:900;font-size:22px;width:39px;height:39px;border-radius:12px;flex:none}
+nav{display:grid;gap:5px}nav button{text-align:left;background:transparent;color:#b6c6d8;padding:10px 12px;border:1px solid transparent}
+nav button span{display:inline-block;width:29px;color:#7cd9b5}
+nav button:hover,nav .chosen{background:#23334a;color:#fff;border-color:#32475d}
+main{padding:34px clamp(16px,4vw,55px) 45px;min-width:0}.top{display:flex;justify-content:space-between;align-items:end;gap:16px;margin-bottom:24px}
+.top p{margin:0;color:#8fa7c0;font-size:13px}.top h1{margin:4px 0 0;font-size:clamp(28px,4vw,45px);line-height:1.08;letter-spacing:-.035em}
+.selector{min-width:160px}.panel-choice{max-width:280px;margin-bottom:18px}
+.overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.overview div,.block{background:#1a2535;border:1px solid #2e4156;border-radius:14px;padding:16px}
+.overview small,.roster small,article small{display:block;color:#a5b9cf}.overview strong{display:block;font-size:clamp(13px,2vw,22px);margin-top:6px;overflow-wrap:anywhere}.online{color:#82e1be}
+.block{padding:20px;margin-bottom:14px;min-width:0}.block h2{font-size:18px;margin:0 0 14px}.block p{color:#c3d1e3}
+.office-map{width:100%;aspect-ratio:900/564;overflow:hidden;border-radius:12px;background:#131d2b}.office-map canvas{display:block}
+.roster,.calendar,.report{margin-top:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:7px}
+.roster button{text-align:left;border:1px solid #3b506a;background:#202d40;color:#edf3ff}.roster .selected{border-color:#74e0b5}
+.dot{display:inline-block;width:8px;height:8px;margin-right:7px;border-radius:50%;background:#708093}.dot.idle{background:#70dcb5}.dot.working{background:#70b5ff}.dot.waiting_approval{background:#f5bc6d}.dot.thinking{background:#d3a1ff}
+.calendar article,.report div{background:#222f42;border-radius:9px;padding:12px;overflow-wrap:anywhere}article h3{margin:5px 0;font-size:15px}
+.progress,.publication{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0}
+progress{width:55%;accent-color:#74e0b5}.publication button{margin:3px}
+form{display:grid;gap:9px;margin:0 0 14px;max-width:650px}form+form{padding-top:12px;border-top:1px solid #33465a}
+label{display:grid;gap:4px;color:#c7d6e6;font-size:13px}input,select,textarea{width:100%;min-width:0;border:1px solid #425873;background:#141d2a;color:#edf3ff;padding:8px 10px;border-radius:7px}textarea{min-height:60px;resize:vertical}
+button{cursor:pointer;border:0;border-radius:8px;background:#74e0b5;color:#122722;font-weight:650;padding:8px 13px}button:hover{filter:brightness(1.08)}button:disabled{opacity:.65;cursor:wait}
+button.secondary{background:#2b4057;color:#edf3ff;border:1px solid #4a627e}
+:focus-visible{outline:2px solid #a4f8d9;outline-offset:2px}.notice,.error{padding:8px 12px;border-radius:8px}.notice{background:#20384a}.error{background:#4f2633}
+pre{overflow:auto;max-height:390px;white-space:pre-wrap;overflow-wrap:anywhere;background:#121d2a;padding:13px;border-radius:8px}
+.report dt{color:#b2c6d9}.report dd{margin:4px 0;font-size:21px;font-weight:750}
+.welcome{padding:clamp(26px,8vw,95px);border-radius:20px;border:1px solid #34536b;background:radial-gradient(at 75% 20%,#274d63,#182638 65%);min-height:320px}
+.welcome h2{font-size:clamp(30px,5vw,60px);margin:15px 0 6px;letter-spacing:-.04em}.welcome p{color:#c0d3e6}
+@media(max-width:720px){.shell{display:block}aside{padding:12px;border-right:0;border-bottom:1px solid #293747}.brand{padding:0 0 10px}.mark{width:32px;height:32px;font-size:18px}nav{display:flex;overflow:auto;gap:4px}nav button{flex:none;padding:6px 8px}nav button span{width:18px}main{padding-top:20px}.block{padding:13px}.overview div{padding:9px}.selector{min-width:100px}}
