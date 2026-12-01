@@ -1,0 +1,50 @@
+# NEXUS AI OFFICE
+
+Versi 0.2.0. Phase 1 menyediakan fondasi API untuk Owner dengan autentikasi Telegram Mini App, data project/channel/task, serta PostgreSQL sebagai penyimpanan persisten. Lihat [status Phase 1](docs/PHASE_1.md) dan [rancangan arsitektur](docs/ARCHITECTURE.md).
+
+Phase 2 menambahkan OAuth dan upload Google Drive. Lihat [konfigurasi dan pengujian Drive](docs/PHASE_2.md).
+
+## Pengembangan lokal
+
+Gunakan Node.js 24, npm dan Docker Compose.
+
+```sh
+npm ci
+docker compose up -d db
+cp .env.example .env
+```
+
+Isi `MIGRATION_DATABASE_URL` untuk PostgreSQL lokal dengan `postgresql://postgres:nexus_local_only@127.0.0.1:55432/postgres`. Jalankan `npm run migrate`, lalu buat pengguna aplikasi lokal.
+
+```sh
+docker compose exec -T db psql -U postgres -v ON_ERROR_STOP=1 <<'SQL'
+create role nexus_local_app login password 'nexus_local_app_only' nobypassrls;
+grant nexus_api to nexus_local_app;
+SQL
+```
+
+Isi `DATABASE_URL` dengan `postgresql://nexus_local_app:nexus_local_app_only@127.0.0.1:55432/postgres`. Nilai ini khusus Compose lokal. Isi `TELEGRAM_BOT_TOKEN` dan `TELEGRAM_OWNER_ID` dengan bot uji dan ID Owner untuk login nyata. Untuk menjalankan health check tanpa akun Telegram, gunakan nilai fixture seperti token `fixture:local-telegram-token` dan ID `12345`.
+
+```sh
+npm run build
+npm start
+curl -fsS http://localhost:3000/healthz
+curl -fsS http://localhost:3000/readyz
+```
+
+Untuk menguji database, gunakan database disposable yang telah dimigrasi dan role aplikasi yang sama. Pengujian membuat record fixture.
+
+```sh
+TEST_DATABASE_URL=postgresql://nexus_local_app:nexus_local_app_only@127.0.0.1:55432/postgres npm test
+```
+
+Tanpa `TEST_DATABASE_URL`, suite Telegram berjalan dan suite PostgreSQL dilewati.
+
+## Supabase dan Render
+
+1. Gunakan project Supabase pengujian. Simpan connection string migrasi berhak DDL sebagai `MIGRATION_DATABASE_URL`. Pilih koneksi langsung jika jaringan mendukungnya atau session pooler. Gunakan TLS yang memverifikasi server, misalnya `sslmode=verify-full` dengan CA Supabase bila diperlukan.
+2. Jalankan `npm run migrate` terhadap project pengujian. Sebagai admin database, buat login khusus untuk aplikasi dan berikan role `nexus_api`. Atur password kuat melalui console atau secret manager. API memeriksa role saat start dan menolak koneksi yang dapat melewati RLS.
+3. Hubungkan repository Git ke Render Blueprint dari `render.yaml`. Pasang `DATABASE_URL` yang menggunakan login khusus, token bot uji, dan ID Owner di secret settings Render. Untuk session pooler, gunakan format username custom role sesuai panel koneksi Supabase. Jangan aktifkan schema `nexus` di Data API jika API HTTP NEXUS menjadi jalur akses.
+4. Cek `/healthz` dan `/readyz`. Uji login dari Mini App uji serta buat project dan task. Restart service lalu ulangi GET yang sama. Simpan bukti sebelum menandai deployment terverifikasi.
+
+`MIGRATION_DATABASE_URL` hanya diperlukan oleh operator migrasi. Blueprint menyimpan konfigurasi deployment, sementara secret tetap di Render.
