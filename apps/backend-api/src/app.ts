@@ -6,6 +6,8 @@ import { exchangeTelegram, getActor } from './auth.js'
 import { audit, idempotent, page, projectForWrite, requireRow, taskEvent } from './core.js'
 import { ApiError, transaction } from './database.js'
 import { registerDrive } from './drive-routes.js'
+import { registerProduction } from './production-routes.js'
+import { registerEmployees } from './employee-routes.js'
 import type { DriveSettings } from './google-oauth.js'
 
 const uuid = z.uuid()
@@ -195,6 +197,8 @@ export function buildApp(pool: pg.Pool, settings: Settings) {
       return write(request, reply, 200, `task.${action}:${id}`, { version }, async (client, actor) => {
         const task = await requireRow(client, 'select * from nexus.tasks where id=$1', [id])
         await projectForWrite(client, task.project_id)
+        const dispatched = await client.query("select 1 from nexus.employee_runs where task_id=$1", [id])
+        if (dispatched.rowCount) throw new ApiError(409, 'DISPATCHED_TASK', 'Gunakan alur review untuk task yang sudah ditugaskan.')
         const allowed = action === 'retry' ? ['failed'] : ['pending', 'assigned', 'queued', 'awaiting_approval']
         const target = action === 'retry' ? 'queued' : 'cancelled'
         const { rows } = await client.query<typeof task>(
@@ -210,5 +214,7 @@ export function buildApp(pool: pg.Pool, settings: Settings) {
     })
   }
   registerDrive(app, pool, settings.ownerId, settings.drive, settings.driveFetch)
+  registerProduction(app, pool, settings.ownerId)
+  registerEmployees(app, pool, settings.ownerId)
   return app
 }

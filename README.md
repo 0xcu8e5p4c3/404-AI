@@ -1,8 +1,10 @@
 # NEXUS AI OFFICE
 
-Versi 0.2.0. Phase 1 menyediakan fondasi API untuk Owner dengan autentikasi Telegram Mini App, data project/channel/task, serta PostgreSQL sebagai penyimpanan persisten. Lihat [status Phase 1](docs/PHASE_1.md) dan [rancangan arsitektur](docs/ARCHITECTURE.md).
+Versi 0.6.0. Phase 1 menyediakan fondasi API untuk Owner dengan autentikasi Telegram Mini App, data project/channel/task, serta PostgreSQL sebagai penyimpanan persisten. Lihat [status Phase 1](docs/PHASE_1.md) dan [rancangan arsitektur](docs/ARCHITECTURE.md).
 
 Phase 2 menambahkan OAuth dan upload Google Drive. Lihat [konfigurasi dan pengujian Drive](docs/PHASE_2.md).
+
+Phase 3–6 menambahkan antrean render, produksi video vertikal, versi aset, dan dispatcher AI. Lihat [setup worker dan API Phase 3–6](docs/PHASE_3_6.md).
 
 ## Pengembangan lokal
 

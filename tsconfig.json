@@ -5,7 +5,14 @@
     "strict": true,
     "outDir": "dist",
     "rootDir": ".",
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "jsx": "react-jsx"
   },
-  "include": ["apps/**/*.ts", "tests/**/*.ts"]
+  "include": [
+    "apps/**/*.ts",
+    "tests/**/*.ts",
+    "workers/**/*.ts",
+    "video/**/*.ts",
+    "video/**/*.tsx"
+  ]
 }

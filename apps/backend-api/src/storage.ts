@@ -28,7 +28,7 @@ export const uploadQuery = z.strictObject({
   return forContent === Boolean(query.content_id) && types[query.category].includes(query.mime_type)
 })
 
-type UploadQuery = z.infer<typeof uploadQuery>
+export type UploadQuery = z.infer<typeof uploadQuery>
 type Artifact = { id: string; drive_id: string | null; verified_at: Date | null; fingerprint: string }
 const publicColumns = `id, project_id, channel_id, content_id, category, name, mime_type, size_bytes,
   sha256, drive_id, parent_id, web_view_link, verified_at, created_at`
@@ -62,7 +62,7 @@ export class Storage {
       `select ${publicColumns} from nexus.file_artifacts where id=$1 and verified_at is not null`, [id]), actor)
   }
 
-  async save(actor: string, input: UploadQuery, bytes: Buffer, key: string, requestId: string) {
+  async save(actor: string, input: UploadQuery, bytes: Buffer, key: string, requestId: string, authorize?: () => Promise<void>, signal?: AbortSignal) {
     if (!validBytes(bytes, input.mime_type)) throw new ApiError(400, 'INVALID_FILE', 'Isi berkas tidak sesuai tipe media.')
     const digest = createHash('sha256').update(bytes).digest('hex')
     const fingerprint = JSON.stringify({ ...input, digest })
@@ -90,12 +90,15 @@ export class Storage {
       [input.project_id, artifact.id]), actor)
     try {
       const drive = await this.adapter(actor)
+      await authorize?.()
       const parent = await this.path(drive, actor, input)
       const id = artifact.drive_id ?? await this.reserve(drive, actor, artifact.id, input.project_id)
+      await authorize?.()
       const result = await drive.file({
         id, name: input.name, mimeType: input.mime_type, parent, marker: artifact.id,
-      }, bytes, createHash('md5').update(bytes).digest('hex'))
+      }, bytes, createHash('md5').update(bytes).digest('hex'), signal)
 
+      await authorize?.()
       return await transaction(this.pool, async client => {
         const { rowCount } = await client.query(
           `update nexus.file_artifacts set verified_at=now(),parent_id=$2,web_view_link=$3

@@ -34,3 +34,17 @@ export class ApiError extends Error {
     super(message)
   }
 }
+
+export async function assertScopedRole(pool: pg.Pool) {
+  const check = await pool.query<{ safe: boolean }>(`
+    select not role.rolsuper and not role.rolbypassrls
+      and pg_has_role(role.oid, 'nexus_api', 'USAGE')
+      and not exists (
+        select 1 from pg_class relation join pg_namespace schema on schema.oid = relation.relnamespace
+        where schema.nspname = 'nexus' and relation.relrowsecurity
+          and pg_has_role(role.oid, relation.relowner, 'MEMBER')
+      ) as safe
+    from pg_roles role where role.rolname = current_user
+  `)
+  if (!check.rows[0]?.safe) throw new Error('Unsafe database role')
+}

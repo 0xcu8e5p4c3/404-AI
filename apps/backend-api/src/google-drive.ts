@@ -21,12 +21,14 @@ export class GoogleDrive {
     new Promise<void>(resolve => setTimeout(resolve, ms))) {}
 
   private async send(url: string, init: RequestInit = {}) {
+    init.signal?.throwIfAborted()
     try {
       return await this.request(url, {
-        ...init, redirect: 'manual', signal: AbortSignal.timeout(8000),
+        ...init, redirect: 'manual', signal: AbortSignal.any([AbortSignal.timeout(8000), ...(init.signal ? [init.signal] : [])]),
         headers: { ...init.headers, Authorization: `Bearer ${this.token}` },
       })
     } catch {
+      init.signal?.throwIfAborted()
       return new Response(null, { status: 503 })
     }
   }
@@ -60,6 +62,25 @@ export class GoogleDrive {
     return result.status === 404 ? null : this.metadata(result)
   }
 
+  async download(id: string, maxBytes: number, signal?: AbortSignal) {
+    const response = await this.retry(`${drive}/files/${encodeURIComponent(id)}?alt=media`, { signal })
+    if (!response.ok || !response.body) throw failure()
+    const reader = response.body.getReader()
+    const chunks: Buffer[] = []
+    let total = 0
+    try {
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) return Buffer.concat(chunks, total)
+        total += value.length
+        if (total > maxBytes) throw failure('DRIVE_SIZE_MISMATCH')
+        chunks.push(Buffer.from(value))
+      }
+    } finally {
+      await reader.cancel().catch(() => {})
+    }
+  }
+
   private body(intent: Intent) {
     return JSON.stringify({
       id: intent.id, name: intent.name, mimeType: intent.mimeType,
@@ -89,7 +110,7 @@ export class GoogleDrive {
     return this.verify(recovered, data)
   }
 
-  async file(intent: Intent, bytes: Buffer, md5: string) {
+  async file(intent: Intent, bytes: Buffer, md5: string, signal?: AbortSignal) {
     const verified = (file: Metadata) => {
       if (file.size !== String(bytes.length) || file.md5Checksum !== md5) throw failure('DRIVE_CHECKSUM_MISMATCH')
       return this.verify(file, intent)
@@ -97,7 +118,7 @@ export class GoogleDrive {
     const existing = await this.get(intent.id)
     if (existing) return verified(existing)
     const start = await this.retry(`${upload}?uploadType=resumable&fields=${fields}`, {
-      method: 'POST', body: this.body(intent), headers: {
+      method: 'POST', signal, body: this.body(intent), headers: {
         'Content-Type': 'application/json',
         'X-Upload-Content-Length': String(bytes.length), 'X-Upload-Content-Type': intent.mimeType,
       },
@@ -118,7 +139,7 @@ export class GoogleDrive {
     while (offset < bytes.length) {
       const end = Math.min(offset + chunkSize, bytes.length)
       let response = await this.send(session.href, {
-        method: 'PUT',
+        method: 'PUT', signal,
         headers: {
           'Content-Type': intent.mimeType, 'Content-Length': String(end - offset),
           'Content-Range': `bytes ${offset}-${end - 1}/${bytes.length}`,
@@ -128,7 +149,7 @@ export class GoogleDrive {
       if (retryable(response.status)) {
         await response.body?.cancel()
         response = await this.retry(session.href, {
-          method: 'PUT', headers: { 'Content-Length': '0', 'Content-Range': `bytes */${bytes.length}` },
+          method: 'PUT', signal, headers: { 'Content-Length': '0', 'Content-Range': `bytes */${bytes.length}` },
         })
       }
       if (response.ok) return verified(await this.metadata(response))

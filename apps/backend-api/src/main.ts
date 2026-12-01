@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { buildApp } from './app.js'
-import { createPool } from './database.js'
+import { assertScopedRole, createPool } from './database.js'
 
 const settings = z.object({
   DATABASE_URL: z.url().refine(value => /^postgres(ql)?:\/\//.test(value)),
@@ -44,17 +44,7 @@ pool.on('error', error => app.log.error({ code: (error as NodeJS.ErrnoException)
 app.addHook('onClose', async () => pool.end())
 
 try {
-  const check = await pool.query<{ safe: boolean }>(`
-    select not role.rolsuper and not role.rolbypassrls
-      and pg_has_role(role.oid, 'nexus_api', 'USAGE')
-      and not exists (
-        select 1 from pg_class relation join pg_namespace schema on schema.oid = relation.relnamespace
-        where schema.nspname = 'nexus' and relation.relrowsecurity
-          and pg_has_role(role.oid, relation.relowner, 'MEMBER')
-      ) as safe
-    from pg_roles role where role.rolname = current_user
-  `)
-  if (!check.rows[0]?.safe) throw new Error('Unsafe database role')
+  await assertScopedRole(pool)
   await app.listen({ host: '0.0.0.0', port: config.PORT })
 } catch (error) {
   app.log.error({ code: (error as NodeJS.ErrnoException).code }, 'Startup failed. Check database connectivity, migration, app role and port.')

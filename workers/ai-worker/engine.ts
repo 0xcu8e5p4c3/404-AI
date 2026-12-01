@@ -1,0 +1,105 @@
+import { randomUUID } from 'node:crypto'
+import type pg from 'pg'
+import { taskEvent } from '../../apps/backend-api/src/core.js'
+import { transaction } from '../../apps/backend-api/src/database.js'
+import { routeProvider, type Draft, type DraftProvider, type Input } from './provider.js'
+
+type Run = {
+  id: string; project_id: string; task_id: string; employee_id: string; conversation_id: string;
+  owner_id: string; input: Input; lease_token: string; status: 'queued' | 'running'
+}
+type Budget = { daily: number; monthly: number }
+
+export class EmployeeEngine {
+  constructor(private pool: pg.Pool, private actor: string, private budget: Budget, private provider?: DraftProvider) {}
+
+  async processOne(signal: AbortSignal) {
+    const work = await transaction(this.pool, async client => {
+      // Lock the project first so dispatch, assignment, approval, and worker settlement share the same order.
+      const { rows } = await client.query<{id:string}>(
+        `select p.id from nexus.projects p where p.archived_at is null
+         and exists(select 1 from nexus.employee_runs r where r.project_id=p.id and r.owner_id=$1
+           and (r.status='queued' or (r.status='running' and r.lease_expires_at<=now())))
+         order by (select min(r.created_at) from nexus.employee_runs r where r.project_id=p.id and r.owner_id=$1
+           and (r.status='queued' or (r.status='running' and r.lease_expires_at<=now())))
+         limit 1 for update of p skip locked`,[this.actor])
+      if (!rows[0]) return null
+      const {rows:runs} = await client.query<Run>(
+        `select * from nexus.employee_runs where project_id=$1 and owner_id=$2
+           and (status='queued' or (status='running' and lease_expires_at<=now()))
+         order by created_at,id limit 1 for update`,[rows[0].id,this.actor])
+      const run = runs[0]
+      if (!run) return null
+      if (run.status === 'running') {
+        await client.query("update nexus.ai_usage set state='failed' where run_id=$1 and state='reserved'",[run.id])
+        await this.review(client,run,null,'WORKER_INTERRUPTED')
+        return {done:true} as const
+      }
+      const assignment = await client.query(
+        `select 1 from nexus.employee_assignments a join nexus.employees e on e.id=a.employee_id
+         where a.project_id=$1 and a.employee_id=$2 and a.enabled and e.enabled and 'draft'=any(a.permissions)`,
+        [run.project_id,run.employee_id])
+      const provider = assignment.rowCount ? routeProvider(run.input.employee.role,this.provider) : undefined
+      let reason = assignment.rowCount ? 'NO_PROVIDER' : 'EMPLOYEE_DISABLED'
+      if (provider) {
+        const { rows:usage } = await client.query<{daily:number;monthly:number}>(
+          `select count(*) filter(where created_at>=date_trunc('day',now(),'UTC'))::int daily,
+           count(*)::int monthly from nexus.ai_usage where project_id=$1 and created_at>=date_trunc('month',now(),'UTC')`,
+          [run.project_id])
+        if (usage[0].daily < this.budget.daily && usage[0].monthly < this.budget.monthly) {
+          const token = randomUUID()
+          await client.query(
+            `update nexus.employee_runs set status='running',lease_token=$2,lease_expires_at=now()+interval '100 seconds',
+             updated_at=now() where id=$1`,[run.id,token])
+          const task = await client.query<{id:string;project_id:string;status:string;archived_at:null}>(
+            "update nexus.tasks set status='in_progress',version=version+1,updated_at=now() where id=$1 and status='queued' returning *",[run.task_id])
+          if (!task.rows[0]) throw new Error('TASK_STATE_MISMATCH')
+          await taskEvent(client,this.actor,task.rows[0],'task.started')
+          await client.query(
+            "insert into nexus.ai_usage(project_id,run_id,provider,model,state) values($1,$2,$3,$4,'reserved')",
+            [run.project_id,run.id,provider.name,provider.model])
+          return {done:false,run:{...run,lease_token:token},provider} as const
+        }
+        reason = 'USAGE_LIMIT'
+      }
+      await this.review(client,run,null,reason)
+      return {done:true} as const
+    },this.actor)
+    if (!work) return false
+    if (work.done) return true
+
+    let draft: Draft | null = null
+    try {
+      draft = await work.provider.draft(work.run.input,signal)
+    } catch {
+      // A provider error goes to review. Automatic retries could duplicate cost.
+    }
+    await transaction(this.pool,async client => {
+      await client.query('select id from nexus.projects where id=$1 for update',[work.run.project_id])
+      const active = await client.query(
+        "select 1 from nexus.employee_runs where id=$1 and lease_token=$2 and status='running' and lease_expires_at>now() for update",
+        [work.run.id,work.run.lease_token])
+      if (!active.rowCount) return
+      await client.query(
+        'update nexus.ai_usage set state=$2,input_tokens=$3,output_tokens=$4 where run_id=$1',
+        [work.run.id,draft?'completed':'failed',draft?.inputTokens,draft?.outputTokens])
+      await this.review(client,work.run,draft?.text ?? null,draft ? null : 'PROVIDER_UNAVAILABLE')
+    },this.actor)
+    return true
+  }
+
+  private async review(client: pg.PoolClient, run: Run, draft: string | null, reason: string | null) {
+    await client.query(
+      `update nexus.employee_runs set status='awaiting_approval',output=$2,review_reason=$3,
+       lease_token=null,lease_expires_at=null,updated_at=now() where id=$1`,[run.id,draft,reason])
+    const task = await client.query<{id:string;project_id:string;status:string;archived_at:null}>(
+      `update nexus.tasks set status='awaiting_approval',version=version+1,updated_at=now()
+       where id=$1 and status in ('queued','in_progress') returning *`,[run.task_id])
+    if (!task.rows[0]) throw new Error('TASK_STATE_MISMATCH')
+    await taskEvent(client,this.actor,task.rows[0],'task.awaiting_approval')
+    if (draft) await client.query(
+      "insert into nexus.messages(project_id,conversation_id,user_id,sender,body) values($1,$2,$3,'employee',$4)",
+      [run.project_id,run.conversation_id,this.actor,draft])
+    await client.query('insert into nexus.approval_requests(project_id,run_id) values($1,$2)',[run.project_id,run.id])
+  }
+}
