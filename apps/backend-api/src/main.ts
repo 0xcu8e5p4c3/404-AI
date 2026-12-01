@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { buildApp } from './app.js'
-import { assertScopedRole, createPool } from './database.js'
+import { ApiError, assertScopedRole, createPool } from './database.js'
 
 function optionalEnv(schema: z.ZodString) {
   return z.preprocess(value => typeof value === 'string' && value.trim() === '' ? undefined : value, schema.optional())
@@ -53,11 +53,16 @@ const app = buildApp(pool, {
 pool.on('error', error => app.log.error({ code: (error as NodeJS.ErrnoException).code }, 'Database idle connection failed'))
 app.addHook('onClose', async () => pool.end())
 
+let stage = 'database'
 try {
   await assertScopedRole(pool)
+  stage = 'listen'
   await app.listen({ host: '0.0.0.0', port: config.PORT })
 } catch (error) {
-  app.log.error({ code: (error as NodeJS.ErrnoException).code }, 'Startup failed. Check database connectivity, migration, app role and port.')
+  const code = (error as NodeJS.ErrnoException).code ?? 'STARTUP_ERROR'
+  const message = error instanceof ApiError ? error.message :
+    stage === 'listen' ? 'Backend gagal membuka port HTTP.' : 'Backend gagal terhubung ke PostgreSQL.'
+  app.log.error({ stage, code }, message)
   await app.close()
   process.exitCode = 1
 }

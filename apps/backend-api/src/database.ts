@@ -36,15 +36,25 @@ export class ApiError extends Error {
 }
 
 export async function assertScopedRole(pool: pg.Pool) {
-  const check = await pool.query<{ safe: boolean }>(`
-    select not role.rolsuper and not role.rolbypassrls
-      and pg_has_role(role.oid, 'nexus_api', 'USAGE')
+  const check = await pool.query<{ migrated: boolean; safe: boolean }>(`
+    select api.oid is not null and exists (
+      select 1 from pg_class relation join pg_namespace schema on schema.oid = relation.relnamespace
+      where schema.nspname = 'nexus' and relation.relname = 'projects' and relation.relkind = 'r'
+    ) as migrated,
+      not role.rolsuper and not role.rolbypassrls
+      and pg_has_role(role.oid, api.oid, 'USAGE')
       and not exists (
         select 1 from pg_class relation join pg_namespace schema on schema.oid = relation.relnamespace
         where schema.nspname = 'nexus' and relation.relrowsecurity
           and pg_has_role(role.oid, relation.relowner, 'MEMBER')
       ) as safe
-    from pg_roles role where role.rolname = current_user
+    from pg_roles role left join pg_roles api on api.rolname = 'nexus_api'
+    where role.rolname = current_user
   `)
-  if (!check.rows[0]?.safe) throw new Error('Unsafe database role')
+  if (!check.rows[0]?.migrated) {
+    throw new ApiError(500, 'DB_MIGRATION_REQUIRED', 'Jalankan npm run migrate pada database yang sama.')
+  }
+  if (!check.rows[0].safe) {
+    throw new ApiError(500, 'DB_RUNTIME_ROLE_REQUIRED', 'DATABASE_URL harus memakai role aplikasi seperti nexus_app dengan grant nexus_api.')
+  }
 }
