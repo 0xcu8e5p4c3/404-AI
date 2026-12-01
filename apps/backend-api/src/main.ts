@@ -2,13 +2,17 @@ import { z } from 'zod'
 import { buildApp } from './app.js'
 import { assertScopedRole, createPool } from './database.js'
 
+function optionalEnv(schema: z.ZodString) {
+  return z.preprocess(value => typeof value === 'string' && value.trim() === '' ? undefined : value, schema.optional())
+}
+
 const settings = z.object({
   DATABASE_URL: z.url().refine(value => /^postgres(ql)?:\/\//.test(value)),
   TELEGRAM_BOT_TOKEN: z.string().min(10),
   TELEGRAM_OWNER_ID: z.string().regex(/^[1-9]\d{0,15}$/),
-  N8N_REPORT_TOKEN: z.string().min(32).optional(),
-  TELEGRAM_WEBHOOK_SECRET: z.string().regex(/^[A-Za-z0-9_-]{16,256}$/).optional(),
-  TELEGRAM_MINI_APP_URL: z.url().refine(url=>new URL(url).protocol==='https:').optional(),
+  N8N_REPORT_TOKEN: optionalEnv(z.string().min(32)),
+  TELEGRAM_WEBHOOK_SECRET: optionalEnv(z.string().regex(/^[A-Za-z0-9_-]{16,256}$/)),
+  TELEGRAM_MINI_APP_URL: optionalEnv(z.string().refine(value => URL.parse(value)?.protocol === 'https:')),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
 }).safeParse(process.env)
 
@@ -19,22 +23,24 @@ if (!settings.success) {
 
 const config = settings.data
 const driveVariables = ['DRIVE_CLIENT_ID', 'DRIVE_CLIENT_SECRET', 'DRIVE_REDIRECT_URI', 'DRIVE_ENCRYPTION_KEY']
-const driveResult = z.object({
+const driveEnabled = driveVariables.some(key => Boolean(process.env[key]?.trim()))
+const driveResult = driveEnabled ? z.object({
   DRIVE_CLIENT_ID: z.string().min(1),
   DRIVE_CLIENT_SECRET: z.string().min(1),
-  DRIVE_REDIRECT_URI: z.url().refine(value => {
-    const uri = new URL(value)
+  DRIVE_REDIRECT_URI: z.string().refine(value => {
+    const uri = URL.parse(value)
+    if (!uri) return false
     return (uri.protocol === 'https:' || (uri.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(uri.hostname))) &&
       uri.pathname === '/api/v1/integrations/google-drive/callback' &&
       !uri.username && !uri.password && !uri.search && !uri.hash
   }),
   DRIVE_ENCRYPTION_KEY: z.string().regex(/^[a-fA-F0-9]{64}$/),
-}).safeParse(process.env)
-if (!driveResult.success && driveVariables.some(key => (process.env[key] ?? '') !== '')) {
-  console.error('Konfigurasi Google Drive tidak lengkap atau tidak valid.')
+}).safeParse(process.env) : undefined
+if (driveResult && !driveResult.success) {
+  console.error('Konfigurasi Google Drive tidak lengkap atau tidak valid:', driveResult.error.issues.map(issue => issue.path.join('.')).join(', '))
   process.exit(1)
 }
-const drive = driveResult.success ? {
+const drive = driveResult?.success ? {
   clientId: driveResult.data.DRIVE_CLIENT_ID, clientSecret: driveResult.data.DRIVE_CLIENT_SECRET,
   redirectUri: driveResult.data.DRIVE_REDIRECT_URI, encryptionKey: Buffer.from(driveResult.data.DRIVE_ENCRYPTION_KEY, 'hex'),
 } : undefined
