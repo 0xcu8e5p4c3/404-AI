@@ -32,6 +32,6 @@ Pisahkan secret development, testing dan production. Gunakan deployment stateles
 | 2 | Google Cloud project dan Drive API, OAuth client ID/secret, redirect URI, consent akun Owner, kunci enkripsi, folder root |
 | 3 | Token mesin worker terbatas, URL API, izin project dan Drive upload sesuai desain |
 | 4 | ElevenLabs API key dan voice ID yang diizinkan per channel, provider alignment jika diperlukan |
-| 6–7 | Endpoint/model Ollama atau credential API resmi sesuai pilihan Owner, batas biaya |
+| 6–7 | API key dan ID model OpenRouter atau Anthropic sesuai pilihan Owner, batas panggilan |
 | 8 | Telegram bot token, Telegram user ID Owner, secret webhook, URL Mini App, credential service n8n |
 | 10 | OAuth app dan akses channel YouTube, akses Graph API akun Instagram dan Facebook serta izin/app review yang berlaku |

@@ -22,6 +22,7 @@ Versi 0.2.0 · 1 Desember 2026 · Rekonsiliasi selesai. Menunggu persetujuan Own
 | ADR-006 | Usulan | Drive OAuth per akun Owner dengan scope minimum, ID Drive yang dialokasikan sebelum upload, upload resumable dan rekonsiliasi. |
 | ADR-007 | Mandat v1.2 | Publikasi semi-otomatis di awal. Persetujuan Owner dan QC menjadi syarat yang terikat versi. Aksi ambigu diverifikasi sebelum retry. |
 | ADR-008 | Mandat v1.2 | Claude Pro dipakai interaktif. Ollama dan API resmi melalui router untuk automasi. Satu bot, satu dispatcher, delapan peran yang diaktifkan bertahap. |
+| ADR-010 | Instruksi Owner terbaru | OpenRouter menjadi provider awal worker. Adapter Anthropic disiapkan dan dipilih secara eksplisit. |
 | ADR-009 | Usulan | Workflow n8n memanggil API versioned. Host n8n dan target monitoring diputuskan saat kebutuhan dan biaya terlihat. |
 
 Persetujuan Owner diterima setelah audit ini. Lihat [status Phase 1](PHASE_1.md) untuk implementasi dan bukti terbaru.
