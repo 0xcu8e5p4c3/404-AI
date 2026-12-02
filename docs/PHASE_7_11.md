@@ -18,7 +18,7 @@ Set `TELEGRAM_WEBHOOK_SECRET` dan `TELEGRAM_MINI_APP_URL` pada deployment HTTPS.
 
 Private chat memakai percakapan pekerja dan dispatcher Phase 6. Panel rapat menyimpan ringkasan dan dapat menghasilkan task. Sinkronisasi percakapan grup Telegram serta moderasi rapat otomatis masih belum tersedia. Notifikasi disimpan di PostgreSQL dan bisa dibaca dari Mini App atau `/notifikasi`; pengiriman proaktif belum dipasang.
 
-Denah Phaser mempunyai delapan ruangan pekerja dan ruang rapat. Snapshot WebSocket diotorisasi dengan sesi aktif dan data project. Snapshot diperbarui saat status persisten berubah. UI melakukan polling HTTP saat koneksi WebSocket putus. Phaser dimuat terpisah saat panel kantor dibuka. Panel Kalender, Produksi, Tim, Aset, Publikasi dan Laporan memakai API yang sama. Editor naskah dan storyboard menerima Scene JSON.
+Denah Phaser menampilkan delapan meja pekerja dan area review di kantor isometrik 2D. Gerak dan pose berasal dari snapshot status PostgreSQL. Karakter menuju meja saat pekerjaan berjalan, menunggu di dekat meja saat task dalam antrean, dan menuju area review saat memerlukan persetujuan. Dinda merender hanya saat ada job dengan lease aktif. Animasi dijalankan di browser tanpa panggilan model tambahan dan menghormati pengaturan reduced motion. Snapshot WebSocket diotorisasi dengan sesi aktif dan data project. Snapshot diperbarui saat status persisten berubah. UI melakukan polling HTTP saat koneksi WebSocket putus. Phaser dimuat terpisah saat panel kantor dibuka. Panel Kalender, Produksi, Tim, Aset, Publikasi dan Laporan memakai API yang sama. Editor naskah dan storyboard menerima Scene JSON.
 
 ## Phase 10 — Publishing Center
 

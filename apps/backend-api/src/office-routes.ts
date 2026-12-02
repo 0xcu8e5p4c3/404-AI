@@ -24,16 +24,23 @@ async function snapshot(pool:pg.Pool,actor:string,project:string){
     const current=await requireRow(client,'select id,name,paused_at from nexus.projects where id=$1',[project])
     const employees=await client.query(
       `select e.id,e.slug,e.name,e.role,
-        case when not e.enabled or not coalesce(a.enabled,false) then 'offline'
-        when run.status='queued' then 'thinking' when run.status='running' then 'working'
+        case when e.slug='dinda' and render.id is not null then 'rendering'
+        when not e.enabled or not coalesce(a.enabled,false) then 'offline'
+        when run.status='queued' or (run.status='running' and run.lease_expires_at<=now()) then 'thinking'
+        when run.status='running' then 'working'
         when run.status='awaiting_approval' then 'waiting_approval' else 'idle' end status,
-        run.task_id,run.title task_title
+        run.task_id,coalesce(case when render.id is not null then 'Render video · '||render.progress||'%' end,run.title) task_title
        from nexus.employees e left join nexus.employee_assignments a on a.employee_id=e.id and a.project_id=$1
        left join lateral (
-        select r.status,r.task_id,t.title from nexus.employee_runs r join nexus.tasks t on t.id=r.task_id
+        select r.status,r.lease_expires_at,r.task_id,t.title from nexus.employee_runs r join nexus.tasks t on t.id=r.task_id
         where r.employee_id=e.id and r.project_id=$1 and r.status in ('queued','running','awaiting_approval')
         order by case r.status when 'running' then 0 when 'awaiting_approval' then 1 else 2 end,r.created_at limit 1
-       ) run on true order by e.slug`,[project])
+       ) run on true
+       left join lateral (
+        select id,progress from nexus.render_jobs
+        where e.slug='dinda' and project_id=$1 and state='running' and lease_expires_at>now()
+        order by updated_at desc,id limit 1
+       ) render on true order by e.slug`,[project])
     const renders=await client.query(
       "select id,state,progress from nexus.render_jobs where project_id=$1 and state in ('queued','running') order by created_at limit 20",[project])
     const activity=await client.query(

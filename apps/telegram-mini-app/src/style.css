@@ -15,7 +15,7 @@ main{padding:34px clamp(16px,4vw,55px) 45px;min-width:0}.top{display:flex;justif
 .overview div,.block{background:#1a2535;border:1px solid #2e4156;border-radius:14px;padding:16px}
 .overview small,.roster small,article small{display:block;color:#a5b9cf}.overview strong{display:block;font-size:clamp(13px,2vw,22px);margin-top:6px;overflow-wrap:anywhere}.online{color:#82e1be}
 .block{padding:20px;margin-bottom:14px;min-width:0}.block h2{font-size:18px;margin:0 0 14px}.block p{color:#c3d1e3}
-.office-map{width:100%;aspect-ratio:900/564;overflow:hidden;border-radius:12px;background:#131d2b}.office-map canvas{display:block}
+.office-map{width:100%;aspect-ratio:920/618;overflow:hidden;border-radius:12px;background:#131d2b}.office-map canvas{display:block}
 .roster,.calendar,.report{margin-top:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:7px}
 .roster button{text-align:left;border:1px solid #3b506a;background:#202d40;color:#edf3ff}.roster .selected{border-color:#74e0b5}
 .dot{display:inline-block;width:8px;height:8px;margin-right:7px;border-radius:50%;background:#708093}.dot.idle{background:#70dcb5}.dot.working{background:#70b5ff}.dot.waiting_approval{background:#f5bc6d}.dot.thinking{background:#d3a1ff}
@@ -32,3 +32,11 @@ pre{overflow:auto;max-height:390px;white-space:pre-wrap;overflow-wrap:anywhere;b
 .welcome{padding:clamp(26px,8vw,95px);border-radius:20px;border:1px solid #34536b;background:radial-gradient(at 75% 20%,#274d63,#182638 65%);min-height:320px}
 .welcome h2{font-size:clamp(30px,5vw,60px);margin:15px 0 6px;letter-spacing:-.04em}.welcome p{color:#c0d3e6}
 @media(max-width:720px){.shell{display:block}aside{padding:12px;border-right:0;border-bottom:1px solid #293747}.brand{padding:0 0 10px}.mark{width:32px;height:32px;font-size:18px}nav{display:flex;overflow:auto;gap:4px}nav button{flex:none;padding:6px 8px}nav button span{width:18px}main{padding-top:20px}.block{padding:13px}.overview div{padding:9px}.selector{min-width:100px}}
+
+.office-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(150px,22%);gap:12px}
+.office-live{background:#162334;border:1px solid #33475e;border-radius:12px;padding:12px;min-width:0;max-height:460px;overflow:auto}
+.office-live h3{margin:0 0 8px;font-size:14px}.office-live p{margin:6px 0;font-size:13px}
+.office-live button{display:grid;gap:3px;width:100%;text-align:left;margin:5px 0;background:#26394e;color:#e5f0ff}
+.office-live small,.office-live button>span{display:block;overflow-wrap:anywhere;color:#b2c6da;font-size:12px}
+.office-live>small{margin:6px 0}.dot.rendering{background:#67e0e7}
+@media(max-width:850px){.office-layout{grid-template-columns:1fr}.office-live{max-height:190px}}

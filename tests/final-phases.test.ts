@@ -81,6 +81,19 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
 
   const {rows}=await pool.query<{id:string}>('select id from nexus.users where telegram_id=$1',[ownerId])
   const actor=rows[0].id
+  async function officeWorker(slug:string){
+    const snapshot=await request(prefix+'/office')
+    return snapshot.employees.find((employee:{slug:string})=>employee.slug===slug)
+  }
+  assert.equal((await officeWorker('dinda')).status,'offline')
+  await transaction(pool,client=>client.query(
+    `update nexus.render_jobs set state='running',progress=58,lease_expires_at=now()+interval '1 minute' where id=$1`,
+    [render.id]),actor)
+  assert.equal((await officeWorker('dinda')).status,'rendering')
+  assert.equal((await officeWorker('dinda')).task_title,'Render video · 58%')
+  await transaction(pool,client=>client.query(
+    "update nexus.render_jobs set lease_expires_at=now()-interval '1 second' where id=$1",[render.id]),actor)
+  assert.equal((await officeWorker('dinda')).status,'offline')
   const roster=await request('/api/v1/employees?project_id='+project)
   for(const slug of ['sasa','fajar']){
     const employee=roster.find((it:{slug:string})=>it.slug===slug)
@@ -88,6 +101,7 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   }
   const nextWeek={project_id:project,channel_id:channel,start_date:'2026-12-08'}
   const weeklyDraft=await request('/api/v1/content-plans/generate',{...nextWeek,brief:'Buat tujuh judul baru'})
+  assert.equal((await officeWorker('sasa')).status,'thinking')
   const draftWorker=new EmployeeEngine(pool,actor,{daily:2,monthly:2},{
     name:'fixture',model:'fixture',
     async draft(input){
@@ -99,6 +113,7 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   const localSignal=new AbortController().signal
   await request('/api/v1/content-plans',{...nextWeek,source_run_id:weeklyDraft.id},409)
   assert.equal(await draftWorker.processOne(localSignal),true)
+  assert.equal((await officeWorker('sasa')).status,'waiting_approval')
   const reviewed=await request('/api/v1/employee-runs/'+weeklyDraft.id)
   const list=await app.inject({method:'POST',url:webhook,
     headers:{'x-telegram-bot-api-secret-token':secret},
@@ -111,6 +126,7 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
       message:{chat:update.message.chat},data:approve}}})
   assert.equal(approved.statusCode,200,approved.body)
   assert.equal(approved.json().text,'Draft disetujui.')
+  assert.equal((await officeWorker('sasa')).status,'idle')
   const imported=await request('/api/v1/content-plans',{...nextWeek,source_run_id:weeklyDraft.id})
   assert.equal(imported.items.length,7)
   await request('/api/v1/content-plans/'+imported.id+'/approve',{})

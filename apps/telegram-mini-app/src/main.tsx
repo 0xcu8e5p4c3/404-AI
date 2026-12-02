@@ -6,7 +6,7 @@ import './style.css'
 
 const nav=['Kantor','Kalender','Produksi','Tim','Aset','Publikasi','Laporan','Pengaturan'] as const
 type Panel=typeof nav[number]
-const statusLabel:Record<string,string>={idle:'Siap',working:'Bekerja',thinking:'Dalam antrean',waiting_approval:'Menunggu review',offline:'Nonaktif'}
+const statusLabel:Record<string,string>={idle:'Siap',working:'Bekerja',rendering:'Merender',thinking:'Dalam antrean',waiting_approval:'Menunggu review',offline:'Nonaktif'}
 const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta'}).format(new Date())
 type FormValues=Record<string,string>
 function Form({label,send,children}:{label:string;send:(values:FormValues)=>Promise<void>;children:ReactNode}){
@@ -150,7 +150,18 @@ function App(){
             <div><small>Render dalam antrean</small><strong>{office?.renders.length??'—'}</strong></div>
             <div><small>Sinkronisasi</small><strong className="online">{connection}</strong></div>
           </div>
-          <Block title="Denah kantor"><OfficeMap employees={office?.employees??[]} onChoose={setWorker}/>
+          <Block title="Denah kantor"><div className="office-layout">
+            <OfficeMap key={project} employees={office?.employees??[]} onChoose={setWorker} paused={Boolean(office?.project.paused_at)}/>
+            <div className="office-live"><h3>Aktivitas tim</h3>
+              {office?.project.paused_at&&<p>Project dijeda.</p>}
+              {office?.employees.filter(item=>!['idle','offline'].includes(item.status)).map(item=><button key={item.id} onClick={()=>setWorker(item.id)}>
+                <strong><span className={`dot ${item.status}`}/>{item.name}</strong>
+                <small>{statusLabel[item.status]}</small>{item.task_title&&<span>{item.task_title}</span>}
+              </button>)}
+              {office&&!office.employees.some(item=>!['idle','offline'].includes(item.status))&&<p>Belum ada pekerjaan aktif.</p>}
+              {office?.activity.slice(0,5).map(event=><small key={event.id}>{event.event_type} · {new Date(event.created_at).toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'})}</small>)}
+            </div>
+            </div>
             <div className="roster">{office?.employees.map(item=><button key={item.id} className={worker===item.id?'selected':''}
               onClick={()=>setWorker(item.id)}><span className={`dot ${item.status}`}/>{item.name}<small>{statusLabel[item.status]??item.status}</small></button>)}</div>
           </Block>
