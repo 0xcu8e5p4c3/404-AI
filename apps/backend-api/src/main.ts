@@ -36,8 +36,8 @@ const calendarAutomation=config.N8N_CALENDAR_TOKEN?{token:config.N8N_CALENDAR_TO
 const driveVariables = ['DRIVE_CLIENT_ID', 'DRIVE_CLIENT_SECRET', 'DRIVE_REDIRECT_URI', 'DRIVE_ENCRYPTION_KEY']
 const driveEnabled = driveVariables.some(key => Boolean(process.env[key]?.trim()))
 const driveResult = driveEnabled ? z.object({
-  DRIVE_CLIENT_ID: z.string().min(1),
-  DRIVE_CLIENT_SECRET: z.string().min(1),
+  DRIVE_CLIENT_ID: z.string().trim().optional(),
+  DRIVE_CLIENT_SECRET: z.string().trim().optional(),
   DRIVE_REDIRECT_URI: z.string().refine(value => {
     const uri = URL.parse(value)
     if (!uri) return false
@@ -46,6 +46,8 @@ const driveResult = driveEnabled ? z.object({
       !uri.username && !uri.password && !uri.search && !uri.hash
   }),
   DRIVE_ENCRYPTION_KEY: z.string().regex(/^[a-fA-F0-9]{64}$/),
+}).refine(env=>Boolean(env.DRIVE_CLIENT_ID)===Boolean(env.DRIVE_CLIENT_SECRET),{
+  path:['DRIVE_CLIENT_ID','DRIVE_CLIENT_SECRET'],message:'Isi kedua kredensial atau kosongkan keduanya.',
 }).safeParse(process.env) : undefined
 if (driveResult && !driveResult.success) {
   console.error('Konfigurasi Google Drive tidak lengkap atau tidak valid:', driveResult.error.issues.map(issue => issue.path.join('.')).join(', '))

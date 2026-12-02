@@ -72,7 +72,7 @@ Di n8n, isi variabel `NEXUS_URL` dengan origin backend tanpa slash terakhir, ata
 
 ### Produksi konten di Mini App
 
-Terapkan migrasi 016 sebelum menjalankan versi ini. Di **Profil → Google Drive**, hubungkan akun Google menggunakan OAuth. Server API dan worker yang menggunakan Drive membutuhkan `DRIVE_CLIENT_ID`, `DRIVE_CLIENT_SECRET`, `DRIVE_REDIRECT_URI`, dan `DRIVE_ENCRYPTION_KEY`. Daftarkan URL callback `/api/v1/integrations/google-drive/callback` pada OAuth client Google Cloud dan aktifkan Google Drive API. Di **Skill**, gunakan tautan Markdown GitHub publik.
+Terapkan migrasi 016 sebelum menjalankan versi ini. Di **Profil → Google Drive**, hubungkan akun Google menggunakan OAuth. Setelah migrasi 019, isi **Client ID** dan **Client Secret** di Profil. Server API dan worker Drive memakai `DRIVE_REDIRECT_URI` dan `DRIVE_ENCRYPTION_KEY` yang sama. Pasangan `DRIVE_CLIENT_ID` dan `DRIVE_CLIENT_SECRET` dari environment menjadi fallback sebelum kredensial Profil disimpan. Daftarkan URL callback `/api/v1/integrations/google-drive/callback` pada OAuth client Google Cloud dan aktifkan Google Drive API. Di **Skill**, gunakan tautan Markdown GitHub publik.
 
 1. Di **Pekerjaan**, pilih channel. Minta usulan Sasa atau isi jadwal tujuh hari secara manual, lalu setujui kalender.
 2. Pilih **Buka produksi** pada konten. Masukkan ID suara ElevenLabs dan minta draft Fajar atau tulis naskah manual. Tinjau storyboard dan setujui versi naskah.

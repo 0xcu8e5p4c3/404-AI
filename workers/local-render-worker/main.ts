@@ -15,7 +15,7 @@ import { produce } from './produce.js'
 
 const config = z.object({
   DATABASE_URL: z.url(), TELEGRAM_OWNER_ID: z.string().regex(/^[1-9]\d*$/),
-  DRIVE_CLIENT_ID: z.string().min(1), DRIVE_CLIENT_SECRET: z.string().min(1), DRIVE_REDIRECT_URI: z.url(),
+  DRIVE_CLIENT_ID: z.string().trim().optional(), DRIVE_CLIENT_SECRET: z.string().trim().optional(), DRIVE_REDIRECT_URI: z.url(),
   DRIVE_ENCRYPTION_KEY: z.string().regex(/^[0-9a-f]{64}$/i), ELEVENLABS_API_KEY: z.string().optional(),
   PROFILE_ENCRYPTION_KEY: z.string().regex(/^(?:[a-f0-9]{64})?$/i).optional(),
   VOICE_MONTHLY_CHARACTER_LIMIT: z.coerce.number().int().nonnegative().default(0),

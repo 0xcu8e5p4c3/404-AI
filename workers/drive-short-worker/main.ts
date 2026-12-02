@@ -17,7 +17,7 @@ const result=z.object({
   DRIVE_SHORT_ACCOUNT_IDS:z.string().transform(value=>[...new Set(value.split(',').map(id=>id.trim()))])
     .pipe(z.array(z.uuid()).min(1).max(20)),
   DRIVE_SHORT_YOUTUBE_MADE_FOR_KIDS:bool.optional(),DRIVE_SHORT_YOUTUBE_SYNTHETIC_MEDIA:bool.optional(),
-  DRIVE_CLIENT_ID:z.string().min(1),DRIVE_CLIENT_SECRET:z.string().min(1),DRIVE_REDIRECT_URI:z.url(),
+  DRIVE_CLIENT_ID:z.string().trim().optional(),DRIVE_CLIENT_SECRET:z.string().trim().optional(),DRIVE_REDIRECT_URI:z.url(),
   DRIVE_ENCRYPTION_KEY:z.string().regex(/^[a-f0-9]{64}$/i),
   DRIVE_SHORT_OPENROUTER_MODEL:freeModel.default('openrouter/free'),
   OPENROUTER_API_KEY:z.string().trim().optional(),

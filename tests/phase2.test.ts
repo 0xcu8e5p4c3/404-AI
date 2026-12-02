@@ -41,6 +41,8 @@ test('Drive OAuth and media routes with real PostgreSQL and a simulated Google A
   const drivePrefix = randomUUID()
   let chunkWrites = 0
   let challenge: string | null
+  let expectedClient='fixture'
+  let expectedSecret='fixture'
   const files = new Map<string, Record<string, unknown>>()
   const app = buildApp(pool, {
     ownerId, botToken,
@@ -54,6 +56,8 @@ test('Drive OAuth and media routes with real PostgreSQL and a simulated Google A
       const method = options?.method ?? 'GET'
       if (url.host === 'oauth2.googleapis.com') {
         const body = options?.body as URLSearchParams
+        assert.equal(body.get('client_id'),expectedClient)
+        assert.equal(body.get('client_secret'),expectedSecret)
         if (body.get('grant_type') === 'authorization_code') {
           assert.equal(createHash('sha256').update(body.get('code_verifier')!).digest('base64url'), challenge)
           return Response.json({ access_token: 'access', refresh_token: 'refresh-fixture' })
@@ -107,7 +111,7 @@ test('Drive OAuth and media routes with real PostgreSQL and a simulated Google A
     method: 'POST', url, payload, headers: { ...auth, 'idempotency-key': randomUUID() },
   })
   const driveStatus = async () => (await app.inject({url:'/api/v1/integrations/google-drive',headers:auth})).json().data
-  assert.deepEqual(await driveStatus(), {enabled:true,connected:false})
+  assert.equal((await driveStatus()).connected,false)
   const authorization = await post('/api/v1/integrations/google-drive/authorize')
   assert.equal(authorization.statusCode, 200, authorization.body)
   const url = new URL(authorization.json().data.authorization_url)
@@ -115,8 +119,27 @@ test('Drive OAuth and media routes with real PostgreSQL and a simulated Google A
   challenge = url.searchParams.get('code_challenge')
   const callback = `/api/v1/integrations/google-drive/callback?code=fixture&state=${url.searchParams.get('state')}`
   assert.equal((await app.inject(callback)).statusCode, 200)
-  assert.deepEqual(await driveStatus(), {enabled:true,connected:true})
+  assert.equal((await driveStatus()).connected,true)
   assert.equal((await app.inject(callback)).json().error.code, 'DRIVE_STATE_INVALID')
+  const stale=(await post('/api/v1/integrations/google-drive/authorize')).json().data.authorization_url
+  const clientPath='/api/v1/integrations/google-drive/client'
+  assert.equal((await app.inject({method:'POST',url:clientPath,payload:{client_id:'fixture-client',client_secret:'fixture-secret'}})).statusCode,401)
+  expectedClient='fixture-client.apps.googleusercontent.com'
+  expectedSecret='fixture-profile-secret'
+  const credentials={client_id:expectedClient,client_secret:expectedSecret}
+  const saved=await post(clientPath,credentials)
+  assert.equal(saved.statusCode,200,saved.body)
+  assert.equal(saved.json().data.client_id,expectedClient)
+  assert(!saved.body.includes(expectedSecret))
+  assert.equal((await driveStatus()).connected,false)
+  const callbackFor=(authUrl:string)=>`/api/v1/integrations/google-drive/callback?code=fixture&state=${new URL(authUrl).searchParams.get('state')}`
+  assert.equal((await app.inject(callbackFor(stale))).json().error.code,'DRIVE_CLIENT_CHANGED')
+  const newAuthorization=new URL((await post('/api/v1/integrations/google-drive/authorize')).json().data.authorization_url)
+  assert.equal(newAuthorization.searchParams.get('client_id'),expectedClient)
+  challenge=newAuthorization.searchParams.get('code_challenge')
+  assert.equal((await app.inject(callbackFor(newAuthorization.href))).statusCode,200)
+  assert.equal((await post(clientPath,credentials)).json().data.connected,true)
+  assert.equal((await driveStatus()).connected,true)
   const project = (await post('/api/v1/projects', { name: 'Drive Project' })).json().data.id
   const channel = (await post(`/api/v1/projects/${project}/channels`, { name: 'Drive Channel' })).json().data.id
   const query = new URLSearchParams({

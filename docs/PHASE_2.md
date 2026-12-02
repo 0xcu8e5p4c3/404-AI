@@ -7,7 +7,7 @@ API menggunakan OAuth Google dengan scope `drive.file`, consent akun Owner, stat
 ## Konfigurasi
 
 1. Di Google Cloud, aktifkan Drive API dan buat OAuth Client bertipe **Web application**. Tambahkan akun Owner sebagai test user bila consent screen dalam mode Testing. Daftarkan redirect URI yang persis sama dengan `DRIVE_REDIRECT_URI`, berakhiran `/api/v1/integrations/google-drive/callback`.
-2. Isi `DRIVE_CLIENT_ID`, `DRIVE_CLIENT_SECRET`, `DRIVE_REDIRECT_URI`, dan `DRIVE_ENCRYPTION_KEY` di environment backend atau secret settings Render. Gunakan `openssl rand -hex 32` untuk kunci enkripsi. Simpan kunci tersebut secara persisten. Perubahan kunci mengharuskan otorisasi ulang. Gunakan akun Google Owner yang sama saat reconnect agar izin terhadap folder lama tetap tersedia.
+2. Isi `DRIVE_REDIRECT_URI` dan `DRIVE_ENCRYPTION_KEY` di backend dan worker. Sesudah migrasi 019, isi Client ID dan Client Secret dari **Profil → Google Drive**, lalu hubungkan akun. Kredensial environment `DRIVE_CLIENT_ID` dan `DRIVE_CLIENT_SECRET` tetap didukung sebagai fallback. Gunakan `openssl rand -hex 32` untuk kunci enkripsi. Simpan kunci tersebut secara persisten. Perubahan kunci mengharuskan otorisasi ulang. Gunakan akun Google Owner yang sama saat reconnect agar izin terhadap folder lama tetap tersedia.
 3. Jalankan `npm run migrate` menggunakan koneksi operator, lalu restart API.
 4. Dengan bearer session Telegram Owner, panggil `POST /api/v1/integrations/google-drive/authorize` dan buka `data.authorization_url` di browser. Google mengarahkan kembali ke callback. Callback sukses mengembalikan `data.connected: true`.
 

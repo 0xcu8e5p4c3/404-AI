@@ -71,8 +71,11 @@ export function Profile({token}:{token:string}){
   </section>
 }
 
+type DriveStatus={enabled:boolean;connected:boolean;profile_enabled:boolean;client_id:string|null;redirect_uri:string|null}
 function DriveConnection({token}:{token:string}){
-  const [status,setStatus]=useState<{enabled:boolean;connected:boolean}>()
+  const [status,setStatus]=useState<DriveStatus>()
+  const [clientId,setClientId]=useState<string>()
+  const [clientSecret,setClientSecret]=useState('')
   const [message,setMessage]=useState('')
   const [url,setUrl]=useState('')
   const [busy,setBusy]=useState(false)
@@ -91,9 +94,35 @@ function DriveConnection({token}:{token:string}){
     }catch(error){setMessage(error instanceof Error?error.message:'Koneksi Drive gagal.')}
     finally{setBusy(false)}
   }
+  async function save(event:FormEvent){
+    event.preventDefault()
+    setBusy(true);setMessage('');setUrl('')
+    try{
+      const saved=await api<DriveStatus>('/integrations/google-drive/client',token,{
+        client_id:clientId??status?.client_id??'',client_secret:clientSecret,
+      })
+      setStatus(saved)
+      setClientId(undefined)
+      setClientSecret('')
+      setMessage(saved.connected?'Kredensial tersimpan.':'Kredensial tersimpan. Hubungkan akun Google Drive.')
+    }catch(error){setMessage(error instanceof Error?error.message:'Kredensial Drive gagal disimpan.')}
+    finally{setBusy(false)}
+  }
   return <div>
     <h3>Google Drive</h3>
-    {status&&<p>{!status.enabled?'OAuth Google Drive perlu dikonfigurasi di server.':status.connected?'Akun terhubung.':'Akun belum terhubung.'}</p>}
+    {status&&<p>{!status.profile_enabled?'OAuth Google Drive perlu dikonfigurasi di server.':
+      status.connected?'Akun terhubung.':status.enabled?'Akun belum terhubung.':'Simpan kredensial OAuth Google Drive untuk menghubungkan akun.'}</p>}
+    {status?.redirect_uri&&<label>Callback OAuth Google<input readOnly value={status.redirect_uri}/></label>}
+    <form onSubmit={save}>
+      <label>Client ID<input required minLength={8} maxLength={240} autoComplete="off" spellCheck={false}
+        disabled={busy||!status?.profile_enabled} value={clientId??status?.client_id??''}
+        onChange={event=>setClientId(event.target.value)}/></label>
+      <label>Client Secret<input type="password" required minLength={8} maxLength={512} autoComplete="off"
+        disabled={busy||!status?.profile_enabled} value={clientSecret}
+        onChange={event=>setClientSecret(event.target.value)}
+        placeholder={status?.client_id?'Tersimpan. Masukkan secret untuk menyimpan perubahan.':undefined}/></label>
+      <button disabled={busy||!status?.profile_enabled}>Simpan kredensial Drive</button>
+    </form>
     {status?.enabled&&<div className="settings-actions">
       <button type="button" disabled={busy} onClick={()=>void connect()}>{status.connected?'Hubungkan ulang':'Hubungkan Google Drive'}</button>
       <button type="button" className="secondary" onClick={()=>void refresh()}>Perbarui status</button>

@@ -8,7 +8,7 @@ import { Platforms } from './platforms.js'
 
 const settings=z.object({
   DATABASE_URL:z.url(),TELEGRAM_OWNER_ID:z.string().regex(/^[1-9]\d*$/),
-  DRIVE_CLIENT_ID:z.string().min(1),DRIVE_CLIENT_SECRET:z.string().min(1),DRIVE_REDIRECT_URI:z.url(),
+  DRIVE_CLIENT_ID:z.string().trim().optional(),DRIVE_CLIENT_SECRET:z.string().trim().optional(),DRIVE_REDIRECT_URI:z.url(),
   DRIVE_ENCRYPTION_KEY:z.string().regex(/^[0-9a-f]{64}$/i),
   META_GRAPH_VERSION:z.string().regex(/^v\d{2}\.\d$/).default('v24.0'),
   PUBLISHING_ENABLED:z.literal('true'),
