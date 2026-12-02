@@ -2,12 +2,13 @@ import {useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react'
 import {createRoot} from 'react-dom/client'
 import {api,type Resource,type Snapshot} from './api'
 import OfficeMap from './OfficeMap'
+import Chat from './Chat'
 import { Profile, Skills } from './Profile'
 import './style.css'
 
 const workPanels=['Kalender','Produksi','Tim','Aset','Publikasi','Laporan'] as const
-type Panel = 'Kantor' | 'Skill' | 'Profil' | typeof workPanels[number]
-const nav=[{label:'Kantor',panel:'Kantor',icon:'◫'},{label:'Pekerjaan',panel:'Kalender',icon:'◷'},
+type Panel = 'Chat' | 'Kantor' | 'Skill' | 'Profil' | typeof workPanels[number]
+const nav=[{label:'Kantor',panel:'Kantor',icon:'◫'},{label:'Chat',panel:'Chat',icon:'◌'},{label:'Pekerjaan',panel:'Kalender',icon:'◷'},
   {label:'Skill',panel:'Skill',icon:'◇'}] as const
 const statusLabel:Record<string,string>={idle:'Siap',working:'Bekerja',rendering:'Merender',thinking:'Dalam antrean',waiting_approval:'Menunggu review',offline:'Nonaktif'}
 const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta'}).format(new Date())
@@ -52,6 +53,26 @@ function App(){
   const [reload,setReload]=useState(0)
   const [motion,setMotion]=useState(()=>!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   const [profileOpen,setProfileOpen]=useState(false)
+  const [expanded,setExpanded]=useState(false)
+  const stage=useRef<HTMLDivElement>(null)
+  const native=useRef(false)
+  useEffect(()=>{
+    if(!expanded)return
+    const close=()=>{if(document.fullscreenElement===stage.current)native.current=true
+      else if(native.current){native.current=false;setExpanded(false)}}
+    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'&&!document.fullscreenElement)setExpanded(false)}
+    const previous=document.body.style.overflow
+    document.body.style.overflow='hidden'
+    document.addEventListener('fullscreenchange',close)
+    document.addEventListener('keydown',escape)
+    return()=>{native.current=false;document.body.style.overflow=previous
+      document.removeEventListener('fullscreenchange',close);document.removeEventListener('keydown',escape)}
+  },[expanded])
+  async function toggleExpanded(){
+    setExpanded(!expanded)
+    if(expanded&&document.fullscreenElement===stage.current)await document.exitFullscreen().catch(()=>{})
+    if(!expanded&&stage.current?.requestFullscreen)await stage.current.requestFullscreen().catch(()=>{})
+  }
   const profileMenu=useRef<HTMLDivElement>(null)
   const profileTrigger=useRef<HTMLButtonElement>(null)
   useEffect(()=>{
@@ -144,8 +165,8 @@ function App(){
 
   return <div className="shell">
     <header className="app-bar">
-      <button className="brand" type="button" onClick={()=>setPanel('Kantor')} aria-label="NEXUS AI OFFICE">
-        <span className="mark">N</span><span>NEXUS <small>AI OFFICE</small></span>
+      <button className="brand" type="button" onClick={()=>setPanel('Kantor')} aria-label="404 AI">
+        <span className="mark">404</span><span>404 AI</span>
       </button>
       {token&&<nav aria-label="Navigasi">{nav.map(item=><button key={item.label}
         className={(panel===item.panel||(item.label==='Pekerjaan'&&workPanels.some(tab=>tab===panel)))?'chosen':''}
@@ -171,9 +192,10 @@ function App(){
         </select></label>}
       </header>
       {error&&<p className="error" role="alert">{error}</p>}
-      {!token?<section className="welcome"><span className="mark">N</span><h2>Kantor produksi Anda</h2>
-        <p>Buka Mini App dari bot Telegram NEXUS untuk masuk sebagai Owner.</p></section>:<>
+      {!token?<section className="welcome"><span className="mark">404</span>
+        <p>Buka Mini App dari bot Telegram 404 AI untuk masuk sebagai Owner.</p></section>:<>
         {panel==='Profil'&&<Profile token={token}/>}
+        {panel==='Chat'&&project&&<Chat key={project} token={token} project={project}/>}
         {panel==='Skill'&&project&&<Skills key={project} token={token} project={project}/>}
         {project&&workPanels.some(item=>item===panel)&&<label className="selector panel-choice">Bagian pekerjaan
           <select value={panel} onChange={event=>{setPanel(event.target.value as Panel);setResult(null);setError('')}}>
@@ -184,11 +206,15 @@ function App(){
         {project&&<>
           {panel==='Kantor'&&<>
           <section className="office-console" aria-label="Kantor dan aktivitas tim">
-            <div className="office-stage">
+            <div ref={stage} className={expanded?"office-stage is-expanded":"office-stage"}>
               <div className="office-toolbar">
                 <h2>Denah kantor</h2>
+                <div className="office-tools">
                 <button type="button" className="secondary motion-toggle" aria-pressed={motion}
                   onClick={()=>setMotion(value=>!value)}>{motion?'Jeda animasi':'Nyalakan animasi'}</button>
+                  <button type="button" className="secondary motion-toggle" aria-pressed={expanded}
+                    onClick={()=>void toggleExpanded()}>{expanded?'Tutup layar penuh':'Layar penuh'}</button>
+                </div>
               </div>
               <OfficeMap key={project} employees={office?.employees??[]} onChoose={setWorker} motion={motion}/>
             </div>

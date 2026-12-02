@@ -98,3 +98,46 @@ main{padding:24px clamp(14px,3vw,32px) 36px}
   .avatar-button{width:36px;height:36px}
   .office-toolbar,.activity-heading{padding-inline:10px}
 }
+
+/* The Phaser canvas retains its own palette. */
+:root{background:#0b0b0c;color:#f5f5f5}
+.shell{border-color:#252525}
+.app-bar{background:#0c0c0df5;border-color:#292929;gap:14px}
+.app-bar .brand{gap:9px;color:#fff}
+.app-bar .mark,.welcome .mark{width:36px;height:32px;border-radius:8px;background:#f4f4f4;color:#121212;font:800 13px/1 monospace}
+.app-bar nav button{color:#bfbfbf}.app-bar nav button span{color:#aaa}
+.app-bar nav button:hover,.app-bar nav .chosen{background:#262626;border-color:#404040;color:#fff}
+.avatar-button{background:#272727;border-color:#545454}.avatar-person::before,.avatar-person::after{background:#f1f1f1}
+.profile-popover,.profile-popover button{background:#202020;border-color:#525252;color:#fff}
+main{padding-top:20px}.top{margin-bottom:14px}.top h1{font-size:clamp(24px,2.5vw,36px)}
+.block,.office-console,.office-live,.activity-heading,.office-toolbar,.office-stage{background:#151515;border-color:#343434}
+.office-console{border-radius:12px;box-shadow:none}.office-toolbar,.activity-heading{min-height:43px}
+.office-tools{display:flex;align-items:center;gap:5px}
+.office-live .employee-feed button:hover,.office-live .employee-feed button.selected,.calendar article,.report div{background:#242424;border-color:#444}
+.office-live .employee-avatar{background:#303030;color:#fff!important}
+.office-live small,.office-live .employee-copy>span,.block p,.report dt,article small,label,.connection{color:#cfcfcf}
+.dot,.dot.idle,.dot.working,.dot.waiting_approval,.dot.thinking,.dot.rendering{background:#888}
+.dot.working,.dot.rendering{background:#fff}
+input,select,textarea{border-color:#424242;background:#171717;color:#f8f8f8}
+button{background:#f0f0f0;color:#151515}
+button.secondary{background:#232323;color:#eee;border-color:#474747}
+:focus-visible{outline-color:#fff}.notice,.error,pre,.credential-status li{background:#282828}
+.credential-status small,.welcome p{color:#bdbdbd}
+form+form{border-color:#363636}progress{accent-color:#ececec}
+.welcome{background:#151515;border-color:#333;min-height:0}
+.office-stage.is-expanded,.office-stage:fullscreen{position:fixed;inset:0;z-index:20;background:#090909;display:flex;flex-direction:column}
+.office-stage.is-expanded .office-map,.office-stage:fullscreen .office-map{flex:1;aspect-ratio:auto;height:0;min-height:0}
+.office-stage.is-expanded .office-toolbar{flex:none}
+.chat{max-width:760px;margin-inline:auto}
+.chat-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+.chat-heading h2{margin:0}
+.chat-thread{display:flex;flex-direction:column;gap:10px;max-height:52vh;overflow:auto;margin:12px 0}
+.chat-thread article{max-width:88%;padding:9px 13px;border-radius:10px;background:#252525}
+.chat-thread article.chat-owner{margin-left:auto;background:#303030}
+.chat-thread article p{margin:3px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.chat form{max-width:none;margin-bottom:0}.chat form button{justify-self:end}
+@media(max-width:480px){
+  .app-bar{gap:6px;padding-inline:7px}.app-bar .brand .mark{width:31px;height:28px}
+  .app-bar nav button{padding-inline:6px}.app-bar nav button span{display:none}
+  .motion-toggle{padding:5px 6px;font-size:11px}.office-toolbar h2{font-size:13px}
+}

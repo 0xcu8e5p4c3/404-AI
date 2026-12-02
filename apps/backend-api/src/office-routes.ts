@@ -187,7 +187,7 @@ export function registerOffice(app:FastifyInstance,pool:pg.Pool,ownerId:string,s
         await audit(client,actor,target.data,command==='/pause'?'project.pause':'project.resume',target.data,request.id)
         return command==='/pause'?'Project dijeda.':'Project dilanjutkan.'
       }
-      return 'NEXUS AI OFFICE\n/status · daftar project\n/approvals · review draft\n/notifikasi · aktivitas terbaru\n/pause <id> · jeda kerja baru\n/resume <id> · lanjutkan project'
+      return '404 AI\n/status · daftar project\n/approvals · review draft\n/notifikasi · aktivitas terbaru\n/pause <id> · jeda kerja baru\n/resume <id> · lanjutkan project'
     },actor).catch(error=>{
       if(callback&&error instanceof ApiError)return error.message
       throw error

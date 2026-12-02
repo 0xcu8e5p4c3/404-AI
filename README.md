@@ -1,4 +1,4 @@
-# NEXUS AI OFFICE
+# 404 AI
 
 Versi 0.11.0. Phase 1 menyediakan fondasi API untuk Owner dengan autentikasi Telegram Mini App, data project/channel/task, serta PostgreSQL sebagai penyimpanan persisten. Lihat [status Phase 1](docs/PHASE_1.md) dan [rancangan arsitektur](docs/ARCHITECTURE.md).
 
@@ -49,7 +49,11 @@ Tanpa `TEST_DATABASE_URL`, suite Telegram berjalan dan suite PostgreSQL dilewati
 
 1. Gunakan project Supabase pengujian. Simpan connection string migrasi berhak DDL sebagai `MIGRATION_DATABASE_URL`. Pilih koneksi langsung jika jaringan mendukungnya atau session pooler. Gunakan TLS yang memverifikasi server, misalnya `sslmode=verify-full` dengan CA Supabase bila diperlukan.
 2. Jalankan `npm run migrate` terhadap project pengujian. Sebagai admin database, buat login khusus untuk aplikasi dan berikan role `nexus_api`. Atur password kuat melalui console atau secret manager. API memeriksa role saat start dan menolak koneksi yang dapat melewati RLS.
-3. Hubungkan repository Git ke Render Blueprint dari `render.yaml`. Pasang `DATABASE_URL` yang menggunakan login khusus, token bot uji, dan ID Owner di secret settings Render. Untuk session pooler, gunakan format username custom role sesuai panel koneksi Supabase. Jangan aktifkan schema `nexus` di Data API jika API HTTP NEXUS menjadi jalur akses.
+3. Hubungkan repository Git ke Render Blueprint dari `render.yaml`. Pasang `DATABASE_URL` yang menggunakan login khusus, token bot uji, dan ID Owner di secret settings Render. Untuk session pooler, gunakan format username custom role sesuai panel koneksi Supabase. Jangan aktifkan schema `nexus` di Data API jika API HTTP 404 AI menjadi jalur akses.
 4. Cek `/healthz` dan `/readyz`. Uji login dari Mini App uji serta buat project dan task. Restart service lalu ulangi GET yang sama. Simpan bukti sebelum menandai deployment terverifikasi.
 
 `MIGRATION_DATABASE_URL` hanya diperlukan oleh operator migrasi. Blueprint menyimpan konfigurasi deployment, sementara secret tetap di Render.
+
+## Percakapan OpenRouter
+
+Buka **Chat** dari Mini App, pilih project, dan aktifkan pekerja yang ingin diajak bicara. Isi `AI_PROVIDER=openrouter`, `OPENROUTER_MODEL`, serta batas panggilan harian dan bulanan yang lebih besar dari 0. Simpan key OpenRouter di Profil atau isi `OPENROUTER_API_KEY` di lingkungan worker. Jalankan `npm run worker:ai`. Percakapan hanya menghasilkan jawaban teks. `npm run worker:render` tidak diperlukan untuk menguji Chat.

@@ -1,3 +1,4 @@
+import {OpenRouterProvider} from '../workers/ai-worker/provider.js'
 import {readProfileSecret} from '../apps/backend-api/src/profile-secrets.js'
 import assert from 'node:assert/strict'
 import {createHash,createHmac,randomUUID} from 'node:crypto'
@@ -69,7 +70,7 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
 
   const web=await app.inject('/office/')
   assert.equal(web.statusCode,200,web.body)
-  assert.match(web.body,/NEXUS AI OFFICE/)
+  assert.match(web.body,/404 AI/)
   assert.equal((await app.inject(prefix+'/office')).statusCode,401)
   const socket=await app.injectWS(prefix+'/events')
   const response=once(socket,'message')
@@ -123,10 +124,29 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   const sasa=roster.find((it:{slug:string})=>it.slug==='sasa')
   const linkedSkill=await request('/api/v1/skills',{project_id:project,...importedSkill})
   await request('/api/v1/employees/'+sasa.id+'/skills',{project_id:project,skill_id:linkedSkill.id,version:1})
+  const chat=await request('/api/v1/conversations',{project_id:project,employee_id:sasa.id,title:'Chat fixture'})
+  const chatRun=await request('/api/v1/conversations/'+chat.id+'/messages',{mode:'chat',text:'Jawab satu kata: halo'})
+  await request('/api/v1/conversations/'+chat.id+'/messages',{mode:'chat',text:'Pesan berikut'},409)
+  let chatCalls=0
+  const openrouter=new OpenRouterProvider('fixture/model','fixture-key',async(raw,options)=>{
+    chatCalls++
+    assert.equal(String(raw),'https://openrouter.ai/api/v1/chat/completions')
+    const payload=JSON.parse(String(options?.body))
+    assert.match(payload.messages[0].content,/404 AI/)
+    assert.equal(payload.messages.at(-1).content,'Jawab satu kata: halo')
+    return Response.json({choices:[{finish_reason:'stop',message:{content:'Halo'}}],usage:{prompt_tokens:20,completion_tokens:1}})
+  })
+  const chatWorker=new EmployeeEngine(pool,actor,{daily:3,monthly:3},openrouter)
+  assert.equal(await chatWorker.processOne(new AbortController().signal),true)
+  const finish=await request('/api/v1/employee-runs/'+chatRun.id)
+  assert.equal(finish.status,'completed')
+  assert.equal(finish.approval,null)
+  assert.equal((await request('/api/v1/conversations/'+chat.id)).messages.at(-1).body,'Halo')
+  assert.equal(chatCalls,1)
   const nextWeek={project_id:project,channel_id:channel,start_date:'2026-12-08'}
   const weeklyDraft=await request('/api/v1/content-plans/generate',{...nextWeek,brief:'Buat tujuh judul baru'})
   assert.equal((await officeWorker('sasa')).status,'thinking')
-  const draftWorker=new EmployeeEngine(pool,actor,{daily:2,monthly:2},{
+  const draftWorker=new EmployeeEngine(pool,actor,{daily:3,monthly:3},{
     name:'fixture',model:'fixture',
     async draft(input){
       if(input.employee.name==='Sasa')assert.equal(input.skills[0].instructions,importedSkill.instructions)

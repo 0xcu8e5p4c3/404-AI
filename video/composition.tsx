@@ -52,6 +52,6 @@ function ShortVideo({ document, assets, audio, cues }: VideoProps) {
 
 registerRoot(() => <Composition id="NexusShort" component={ShortVideo} fps={fps}
   width={width} height={height} durationInFrames={900}
-  defaultProps={{document: {schemaVersion: 1, scriptVersion: "preview", voiceId: "preview", watermark: "NEXUS",
+  defaultProps={{document: {schemaVersion: 1, scriptVersion: "preview", voiceId: "preview", watermark: "404 AI",
     scenes: [{id: "preview", durationFrames: 900, narration: "Preview", background: "#222244", props: [], camera: "static", transition: "none"}]}, assets: {}, audio: "", cues: []}}
   calculateMetadata={({ props }) => ({ durationInFrames: props.document.scenes.reduce((sum, scene) => sum + scene.durationFrames, 0) })}/>)

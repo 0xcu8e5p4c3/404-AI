@@ -39,7 +39,8 @@ export class EmployeeEngine {
         `select 1 from nexus.employee_assignments a join nexus.employees e on e.id=a.employee_id
          where a.project_id=$1 and a.employee_id=$2 and a.enabled and e.enabled and 'draft'=any(a.permissions)`,
         [run.project_id,run.employee_id])
-      const provider = assignment.rowCount ? routeProvider(run.input.employee.role,this.provider) : undefined
+      const eligibleProvider = run.input.purpose === 'chat' && this.provider?.name !== 'openrouter' ? undefined : this.provider
+      const provider = assignment.rowCount ? routeProvider(run.input.employee.role,eligibleProvider) : undefined
       let reason = assignment.rowCount ? 'NO_PROVIDER' : 'EMPLOYEE_DISABLED'
       if (provider) {
         const { rows:usage } = await client.query<{daily:number;monthly:number}>(
@@ -89,17 +90,19 @@ export class EmployeeEngine {
   }
 
   private async review(client: pg.PoolClient, run: Run, draft: string | null, reason: string | null) {
+    const isChat=run.input.purpose==='chat'
+    const status=isChat?(draft?'completed':'failed'):'awaiting_approval'
     await client.query(
-      `update nexus.employee_runs set status='awaiting_approval',output=$2,review_reason=$3,
-       lease_token=null,lease_expires_at=null,updated_at=now() where id=$1`,[run.id,draft,reason])
+      `update nexus.employee_runs set status=$4,output=$2,review_reason=$3,
+       lease_token=null,lease_expires_at=null,updated_at=now() where id=$1`,[run.id,draft,reason,status])
     const task = await client.query<{id:string;project_id:string;status:string;archived_at:null}>(
-      `update nexus.tasks set status='awaiting_approval',version=version+1,updated_at=now()
-       where id=$1 and status in ('queued','in_progress') returning *`,[run.task_id])
+      `update nexus.tasks set status=$2,version=version+1,updated_at=now()
+       where id=$1 and status in ('queued','in_progress') returning *`,[run.task_id,status])
     if (!task.rows[0]) throw new Error('TASK_STATE_MISMATCH')
-    await taskEvent(client,this.actor,task.rows[0],'task.awaiting_approval')
+    await taskEvent(client,this.actor,task.rows[0],`task.${status}`)
     if (draft) await client.query(
       "insert into nexus.messages(project_id,conversation_id,user_id,sender,body) values($1,$2,$3,'employee',$4)",
       [run.project_id,run.conversation_id,this.actor,draft])
-    await client.query('insert into nexus.approval_requests(project_id,run_id) values($1,$2)',[run.project_id,run.id])
+    if (!isChat) await client.query('insert into nexus.approval_requests(project_id,run_id) values($1,$2)',[run.project_id,run.id])
   }
 }

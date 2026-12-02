@@ -169,7 +169,7 @@ export function registerContent(app: FastifyInstance,pool: pg.Pool,ownerId: stri
       if(current.plan_state!=='approved')throw new ApiError(409,'CONTENT_NOT_READY','Setujui kalender terlebih dahulu.')
       const detail=await client.query<{title:string;brief:string}>('select title,brief from nexus.content_items where id=$1',[id])
       const story=detail.rows[0]
-      const text=`Tulis naskah, hook, CTA, dan storyboard 30–60 detik. Kembalikan JSON {"script":"...", "scene":{"schemaVersion":1,"scriptVersion":"draft","voiceId":${JSON.stringify(input.voice_id)},"watermark":"NEXUS","scenes":[{"id":"pembuka","durationFrames":900,"narration":"...","background":"#243151"}]}}. Pakai 900–1800 frame total. Judul: ${story.title}. Brief: ${story.brief}.`
+      const text=`Tulis naskah, hook, CTA, dan storyboard 30–60 detik. Kembalikan JSON {"script":"...", "scene":{"schemaVersion":1,"scriptVersion":"draft","voiceId":${JSON.stringify(input.voice_id)},"watermark":"404 AI","scenes":[{"id":"pembuka","durationFrames":900,"narration":"...","background":"#243151"}]}}. Pakai 900–1800 frame total. Judul: ${story.title}. Brief: ${story.brief}.`
       const run=await queueDraft(client,actor,current.project_id,current.channel_id,'fajar','Draft naskah dan storyboard',text,
         {purpose:'script',contentId:id,revision:current.revision})
       await audit(client,actor,current.project_id,'content.script_dispatched',run.id,request.id)

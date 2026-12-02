@@ -115,7 +115,11 @@ export function registerEmployees(app: FastifyInstance, pool: pg.Pool, ownerId: 
   })
   app.post('/api/v1/conversations/:id/messages', (request,reply) => {
     const { id } = params.parse(request.params)
-    const input = z.object({task_id:uuid,text:instructions}).strict().parse(request.body)
+    const input = z.union([
+      z.strictObject({task_id:uuid,text:instructions}),
+      z.strictObject({mode:z.literal('chat'),text:instructions}),
+    ]).parse(request.body)
+    const isChat = 'mode' in input
     return write(request,reply,`dispatcher.send:${id}`,input,async (client,actor) => {
       const context = await client.query<{project_id:string;employee_id:string}>(
         'select project_id,employee_id from nexus.conversations where id=$1',[id])
@@ -127,10 +131,18 @@ export function registerEmployees(app: FastifyInstance, pool: pg.Pool, ownerId: 
          where a.project_id=$1 and e.id=$2 and e.enabled and a.enabled and 'draft'=any(a.permissions)`,
         [conversation.project_id,conversation.employee_id])
       if (!worker.rows[0]) throw new ApiError(409,'EMPLOYEE_DISABLED','Penugasan pekerja tidak aktif.')
-      const result = await client.query<Awaited<ReturnType<typeof requireRow>>>(
-        `update nexus.tasks set status='queued',version=version+1,updated_at=now()
-         where id=$1 and project_id=$2 and status in ('pending','assigned') returning *`,[input.task_id,conversation.project_id])
-      if (!result.rows[0]) throw new ApiError(409,'TASK_NOT_DISPATCHABLE','Task harus berasal dari project ini dan siap ditugaskan.')
+      if(isChat){
+        const pending=await client.query(
+          "select 1 from nexus.employee_runs where conversation_id=$1 and status in ('queued','running')",[id])
+        if(pending.rowCount)throw new ApiError(409,'CHAT_BUSY','Tunggu jawaban untuk pesan sebelumnya.')
+      }
+      const task = isChat ? await requireRow(client,
+        "insert into nexus.tasks(project_id,title,status) values($1,$2,'queued') returning *",
+        [conversation.project_id,`Percakapan · ${worker.rows[0].name}`]) :
+        (await client.query<Awaited<ReturnType<typeof requireRow>>>(
+          `update nexus.tasks set status='queued',version=version+1,updated_at=now()
+           where id=$1 and project_id=$2 and status in ('pending','assigned') returning *`,[input.task_id,conversation.project_id])).rows[0]
+      if (!task) throw new ApiError(409,'TASK_NOT_DISPATCHABLE','Task harus berasal dari project ini dan siap ditugaskan.')
       const history = await client.query(
         `select sender,left(body,1500) body from nexus.messages where conversation_id=$1
          order by created_at desc,id desc limit 6`,[id])
@@ -145,9 +157,9 @@ export function registerEmployees(app: FastifyInstance, pool: pg.Pool, ownerId: 
       const run = await requireRow(client,
         `insert into nexus.employee_runs(project_id,task_id,employee_id,conversation_id,owner_id,input)
          values($1,$2,$3,$4,$5,$6) returning id,project_id,status`,
-        [conversation.project_id,input.task_id,conversation.employee_id,id,actor,
-          { employee:worker.rows[0], skills:skills.rows, history:history.rows.reverse(), text:input.text }])
-      await taskEvent(client,actor,result.rows[0],'task.dispatched')
+        [conversation.project_id,task.id,conversation.employee_id,id,actor,
+          { employee:worker.rows[0], skills:skills.rows, history:history.rows.reverse(), text:input.text, ...(isChat ? {purpose: 'chat'} : {}) }])
+      await taskEvent(client,actor,task,'task.dispatched')
       await audit(client,actor,conversation.project_id,'employee.dispatched',run.id,request.id)
       return run
     })
