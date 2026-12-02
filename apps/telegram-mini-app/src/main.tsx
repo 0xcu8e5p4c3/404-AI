@@ -1,4 +1,4 @@
-import {useEffect,useState,type FormEvent,type ReactNode} from 'react'
+import {useEffect,useRef,useState,type FormEvent,type ReactNode} from 'react'
 import {createRoot} from 'react-dom/client'
 import {api,type Resource,type Snapshot} from './api'
 import OfficeMap from './OfficeMap'
@@ -8,7 +8,7 @@ import './style.css'
 const workPanels=['Kalender','Produksi','Tim','Aset','Publikasi','Laporan'] as const
 type Panel = 'Kantor' | 'Skill' | 'Profil' | typeof workPanels[number]
 const nav=[{label:'Kantor',panel:'Kantor',icon:'◫'},{label:'Pekerjaan',panel:'Kalender',icon:'◷'},
-  {label:'Skill',panel:'Skill',icon:'◇'},{label:'Profil',panel:'Profil',icon:'⚙'}] as const
+  {label:'Skill',panel:'Skill',icon:'◇'}] as const
 const statusLabel:Record<string,string>={idle:'Siap',working:'Bekerja',rendering:'Merender',thinking:'Dalam antrean',waiting_approval:'Menunggu review',offline:'Nonaktif'}
 const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta'}).format(new Date())
 type FormValues=Record<string,string>
@@ -50,6 +50,18 @@ function App(){
   const [dateFrom,setDate]=useState(date)
   const [connection,setConnection]=useState('Memuat')
   const [reload,setReload]=useState(0)
+  const [motion,setMotion]=useState(()=>!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const [profileOpen,setProfileOpen]=useState(false)
+  const profileMenu=useRef<HTMLDivElement>(null)
+  const profileTrigger=useRef<HTMLButtonElement>(null)
+  useEffect(()=>{
+    if(!profileOpen)return
+    const close=(event:PointerEvent)=>{if(!profileMenu.current?.contains(event.target as Node))setProfileOpen(false)}
+    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'){setProfileOpen(false);profileTrigger.current?.focus()}}
+    document.addEventListener('pointerdown',close)
+    document.addEventListener('keydown',escape)
+    return()=>{document.removeEventListener('pointerdown',close);document.removeEventListener('keydown',escape)}
+  },[profileOpen])
   const refresh=()=>setReload(n=>n+1)
   useEffect(()=>{
     const web=window.Telegram?.WebApp
@@ -127,19 +139,33 @@ function App(){
     return()=>{current=false}
   },[token,project,channel,panel,dateFrom,reload])
   const selected=office?.employees.find(item=>item.id===worker)
-  const projectName=projects.find(item=>item.id===project)?.name
   const submit=async(path:string,body?:unknown)=>{setResult(await api(path,token,body))}
   const scope={project_id:project,channel_id:channel}
 
   return <div className="shell">
-    <aside><div className="brand"><span className="mark">N</span><div>NEXUS <small>AI OFFICE</small></div></div>
+    <header className="app-bar">
+      <button className="brand" type="button" onClick={()=>setPanel('Kantor')} aria-label="NEXUS AI OFFICE">
+        <span className="mark">N</span><span>NEXUS <small>AI OFFICE</small></span>
+      </button>
       {token&&<nav aria-label="Navigasi">{nav.map(item=><button key={item.label}
         className={(panel===item.panel||(item.label==='Pekerjaan'&&workPanels.some(tab=>tab===panel)))?'chosen':''}
         onClick={()=>{setPanel(item.panel);setResult(null);setError('')}}>
         <span aria-hidden="true">{item.icon}</span>{item.label}</button>)}</nav>}
-    </aside>
+      {token&&<div className="profile-menu" ref={profileMenu}>
+        <button type="button" ref={profileTrigger} className="avatar-button" aria-label="Menu profil"
+          aria-expanded={profileOpen} aria-controls="profile-actions" onClick={()=>setProfileOpen(value=>!value)}>
+          <span aria-hidden="true" className="avatar-person"/>
+        </button>
+        {profileOpen&&<div className="profile-popover" id="profile-actions">
+          <strong>Owner</strong>
+          <button type="button" onClick={()=>{setPanel('Profil');setResult(null);setError('');setProfileOpen(false);profileTrigger.current?.focus()}}>
+            Profil dan API key
+          </button>
+        </div>}
+      </div>}
+    </header>
     <main>
-      <header className="top"><div><p>Workspace</p><h1>{token?panel:'NEXUS AI OFFICE'}</h1></div>
+      <header className="top"><h1>{token?panel==='Kantor'?'Kantor virtual':panel:'Kantor produksi Anda'}</h1>
         {token&&<label className="selector">Project<select value={project} onChange={event=>setProject(event.target.value)}>
           <option value="">Pilih project</option>{projects.map(item=><option key={item.id} value={item.id}>{String(item.name)}</option>)}
         </select></label>}
@@ -156,33 +182,38 @@ function App(){
         {!project&&<Block title="Buat project"><Form label="Buat project" send={async values=>{await api('/projects',token,values);refresh()}}>
           <Field name="name" label="Nama project"/></Form></Block>}
         {project&&<>
-          {panel==='Kantor'&&<><div className="overview">
-            <div><small>Project</small><strong>{String(projectName??'')}</strong></div>
-            <div><small>Render dalam antrean</small><strong>{office?.renders.length??'—'}</strong></div>
-            <div><small>Sinkronisasi</small><strong className="online">{connection}</strong></div>
-          </div>
-          <Block title="Denah kantor"><div className="office-layout">
-            <OfficeMap key={project} employees={office?.employees??[]} onChoose={setWorker} paused={Boolean(office?.project.paused_at)}/>
-            <div className="office-live"><h3>Aktivitas tim</h3>
-              {office?.project.paused_at&&<p>Project dijeda.</p>}
-              {office?.employees.filter(item=>!['idle','offline'].includes(item.status)).map(item=><button key={item.id} onClick={()=>setWorker(item.id)}>
-                <strong><span className={`dot ${item.status}`}/>{item.name}</strong>
-                <small>{statusLabel[item.status]}</small>{item.task_title&&<span>{item.task_title}</span>}
-              </button>)}
-              {office&&!office.employees.some(item=>!['idle','offline'].includes(item.status))&&<p>Belum ada pekerjaan aktif.</p>}
-              {office?.activity.slice(0,5).map(event=><small key={event.id}>{event.event_type} · {new Date(event.created_at).toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'})}</small>)}
+          {panel==='Kantor'&&<>
+          <section className="office-console" aria-label="Kantor dan aktivitas tim">
+            <div className="office-stage">
+              <div className="office-toolbar">
+                <h2>Denah kantor</h2>
+                <button type="button" className="secondary motion-toggle" aria-pressed={motion}
+                  onClick={()=>setMotion(value=>!value)}>{motion?'Jeda animasi':'Nyalakan animasi'}</button>
+              </div>
+              <OfficeMap key={project} employees={office?.employees??[]} onChoose={setWorker} motion={motion}/>
             </div>
-            </div>
-            <div className="roster">{office?.employees.map(item=><button key={item.id} className={worker===item.id?'selected':''}
-              onClick={()=>setWorker(item.id)}><span className={`dot ${item.status}`}/>{item.name}<small>{statusLabel[item.status]??item.status}</small></button>)}</div>
-          </Block>
+            <aside className="office-live">
+              <div className="activity-heading"><h2>Aktivitas tim</h2><span className="connection">{connection}</span></div>
+              {office?.project.paused_at&&<p>Pekerjaan project dijeda.</p>}
+              <div className="employee-feed">
+                {office?.employees.map(item=><button key={item.id} className={worker===item.id?'selected':''} onClick={()=>setWorker(item.id)}>
+                  <span aria-hidden="true" className={`employee-avatar ${item.slug}`}>{item.name.slice(0,1)}</span>
+                  <span className="employee-copy"><strong>{item.name}</strong><small><span className={`dot ${item.status}`}/>
+                    {statusLabel[item.status]??item.status}</small>{item.task_title&&<span>{item.task_title}</span>}</span>
+                </button>)}
+              </div>
+              {!!office?.activity.length&&<div className="office-events"><h3>Peristiwa terbaru</h3>
+                {office.activity.slice(0,5).map(event=><small key={event.id}>{event.event_type} · {new Date(event.created_at).toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'})}</small>)}
+              </div>}
+            </aside>
+          </section>
           {selected&&<Block title={selected.name}><p>{selected.role} · {statusLabel[selected.status]??selected.status}</p>
             {selected.task_title&&<p>Task aktif · {selected.task_title}</p>}
             <button onClick={()=>setPanel('Tim')}>Buka Tim</button>
           </Block>}
           {office?.renders.length? <Block title="Render aktif">{office.renders.map(item=><div className="progress" key={item.id}><span>{item.id.slice(0,8)} · {item.state}</span>
             <progress value={item.progress} max={100}/><span>{item.progress}%</span></div>)}</Block>:null}
-          {!!office?.activity.length&&<Block title="Aktivitas terbaru"><ul>{office.activity.map(event=><li key={event.id}>{event.event_type} · {new Date(event.created_at).toLocaleString('id-ID')}</li>)}</ul></Block>}</>}
+          </>}
           {(['Kalender','Produksi','Aset','Publikasi'] as Panel[]).includes(panel)&&<label className="selector panel-choice">Channel<select value={channel} onChange={event=>setChannel(event.target.value)}>
             <option value="">Pilih channel</option>{channels.map(item=><option key={item.id} value={item.id}>{String(item.name)}</option>)}
           </select></label>}

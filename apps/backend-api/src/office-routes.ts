@@ -42,7 +42,10 @@ async function snapshot(pool:pg.Pool,actor:string,project:string){
         order by updated_at desc,id limit 1
        ) render on true order by e.slug`,[project])
     const renders=await client.query(
-      "select id,state,progress from nexus.render_jobs where project_id=$1 and state in ('queued','running') order by created_at limit 20",[project])
+      `select id,
+        case when state='running' and lease_expires_at<=now() then 'queued' else state end state,
+        case when state='running' and lease_expires_at<=now() then 0 else progress end progress
+       from nexus.render_jobs where project_id=$1 and state in ('queued','running') order by created_at limit 20`,[project])
     const activity=await client.query(
       'select id,event_type,resource_id,created_at from nexus.notifications where project_id=$1 order by created_at desc limit 15',[project])
     return {project:current,employees:employees.rows,renders:renders.rows,activity:activity.rows}

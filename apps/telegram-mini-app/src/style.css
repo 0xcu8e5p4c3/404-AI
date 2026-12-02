@@ -46,3 +46,55 @@ pre{overflow:auto;max-height:390px;white-space:pre-wrap;overflow-wrap:anywhere;b
 .credential-status li{padding:8px 10px;border-radius:8px;background:#223149}
 .credential-status small{display:block;color:#b2c6d9}
 details.block>summary{cursor:pointer;font-weight:700;margin-bottom:10px}
+
+:root{background:#0b101a;color:#edf4ff}
+.shell{max-width:1600px;display:block;border-inline:1px solid #1e2a3c}
+.app-bar{position:sticky;top:0;z-index:5;min-height:68px;display:flex;align-items:center;gap:22px;padding:10px clamp(14px,3vw,32px);background:#0e1623f5;border-bottom:1px solid #27374b}
+.app-bar .brand{padding:0;color:#edf4ff;background:none;text-align:left;flex:none}
+.app-bar .mark{background:#79dfc4;color:#102924}
+.app-bar nav{display:flex;gap:4px;min-width:0;overflow:auto}
+.app-bar nav button{padding:7px 10px;white-space:nowrap}
+.app-bar nav button span{width:20px}
+.profile-menu{margin-left:auto;position:relative;flex:none}
+.avatar-button{display:grid;place-items:center;width:42px;height:42px;border-radius:50%;padding:0;background:#142c31;border:1px solid #50796f}
+.avatar-person{position:relative;display:block;width:18px;height:19px}
+.avatar-person::before,.avatar-person::after{content:"";position:absolute;background:#abf0db}
+.avatar-person::before{width:8px;height:8px;border-radius:50%;left:5px;top:0}
+.avatar-person::after{width:16px;height:9px;border-radius:9px 9px 3px 3px;left:1px;bottom:0}
+.profile-popover{position:absolute;top:calc(100% + 10px);right:0;width:205px;padding:9px;background:#172333;border:1px solid #3b5064;border-radius:12px;box-shadow:0 14px 40px #0007}
+.profile-popover strong{display:block;padding:5px 8px;color:#a7b9ce;font-size:12px}
+.profile-popover button{width:100%;text-align:left;background:#24364b;color:#eff7ff}
+main{padding:24px clamp(14px,3vw,32px) 36px}
+.top{margin-bottom:18px;align-items:end}
+.top h1{margin:0;font-size:clamp(26px,3vw,42px)}
+.office-console{display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,26%);margin-bottom:16px;border:1px solid #304258;border-radius:17px;overflow:hidden;background:#101a28;box-shadow:0 22px 70px #0004}
+.office-stage{min-width:0;background:#101a28}
+.office-toolbar,.activity-heading{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:53px;padding:10px 14px;border-bottom:1px solid #293b50}
+.office-toolbar h2,.activity-heading h2{margin:0;font-size:15px}
+.motion-toggle{font-size:12px;padding:6px 9px}
+.office-map{border-radius:0;background:#101a28;aspect-ratio:920/618}
+.office-live{border:0;border-radius:0;border-left:1px solid #304258;padding:0;background:#131d2b;max-height:unset}
+.activity-heading{position:sticky;top:0;background:#131d2b;z-index:1}
+.connection{font-size:11px;color:#a0e5d0;white-space:nowrap}
+.employee-feed{display:grid;gap:4px;padding:8px}
+.office-live .employee-feed button{display:flex;gap:9px;margin:0;padding:8px;text-align:left;background:transparent;border:1px solid transparent;align-items:flex-start}
+.office-live .employee-feed button:hover,.office-live .employee-feed button.selected{background:#203147;border-color:#3d586f}
+.employee-avatar{display:grid!important;place-items:center;flex:none;width:29px;height:29px;border-radius:8px;background:#27475a;color:#dcf9ff!important;font-weight:800}
+.employee-avatar.arka,.employee-avatar.naya{background:#1c504a}.employee-avatar.sasa,.employee-avatar.gilang{background:#583f38}.employee-avatar.dinda,.employee-avatar.rani{background:#423956}
+.employee-copy{display:grid!important;gap:2px;min-width:0;color:#e8eef8!important}
+.employee-copy strong{font-size:13px}.employee-copy>span{font-size:11px;overflow-wrap:anywhere}
+.office-live p,.office-events{padding:0 12px}.office-events h3{font-size:12px;color:#d5e4f3;margin:10px 0 5px}
+@media(max-width:780px){
+  .office-console{grid-template-columns:1fr}
+  .office-live{border-left:0;border-top:1px solid #304258}
+  .employee-feed{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .activity-heading{position:static}
+}
+@media(max-width:480px){
+  .app-bar{gap:8px;min-height:59px;padding-inline:10px}
+  .app-bar .brand>span:nth-child(2){display:none}
+  .app-bar nav button{font-size:12px;padding-inline:6px}
+  .app-bar nav button span{width:14px}
+  .avatar-button{width:36px;height:36px}
+  .office-toolbar,.activity-heading{padding-inline:10px}
+}
