@@ -5,7 +5,7 @@ import { approvedRender,publishingLog } from '../../apps/backend-api/src/publish
 import type { GoogleDrive } from '../../apps/backend-api/src/google-drive.js'
 import type { Platform,Platforms } from './platforms.js'
 
-type Job={id:string;project_id:string;render_job_id:string;title:string;caption:string;state:string;
+type Job={id:string;project_id:string;render_job_id:string|null;drive_short_source_id:string|null;title:string;caption:string;state:string;
   external_post_id:string|null;verification_count:number;platform:Platform;external_account_id:string;
   youtube_made_for_kids:boolean|null;youtube_contains_synthetic_media:boolean|null;drive_id:string;size_bytes:number;sha256:string}
 
@@ -16,9 +16,11 @@ export class PublishingEngine{
   async once(signal:AbortSignal){
     const claim=randomUUID()
     const job=await transaction(this.pool,async client=>{
-      const {rows}=await client.query<Job>(`select j.*,a.platform,a.external_account_id,f.drive_id,f.size_bytes,f.sha256
+      const {rows}=await client.query<Job>(`select j.*,a.platform,a.external_account_id,
+        coalesce(f.drive_id,s.drive_id) drive_id,coalesce(f.size_bytes,s.size_bytes) size_bytes,coalesce(f.sha256,s.sha256) sha256
         from nexus.publishing_jobs j join nexus.projects p on p.id=j.project_id
-        join nexus.social_accounts a on a.id=j.account_id join nexus.file_artifacts f on f.id=j.artifact_id
+        join nexus.social_accounts a on a.id=j.account_id left join nexus.file_artifacts f on f.id=j.artifact_id
+        left join nexus.drive_short_sources s on s.id=j.drive_short_source_id and s.state='ready'
         where ((j.state='approved' and j.scheduled_at<=now() and p.paused_at is null and p.archived_at is null) or
           (j.state='verifying' and j.verify_after<=now()) or
           (j.state='processing' and j.lease_expires_at<=now()))
@@ -50,7 +52,8 @@ export class PublishingEngine{
           where j.id=$1 and j.claim_token=$2 and j.state='processing' and j.lease_expires_at>now()
           and p.archived_at is null and p.paused_at is null`,[job.id,claim])
         if(!check.rowCount)throw new ApiError(409,'PUBLISH_NOT_ACTIVE','Pekerjaan publikasi tidak aktif.')
-        await approvedRender(client,job.render_job_id)
+        if(job.render_job_id)await approvedRender(client,job.render_job_id)
+        else if(!job.drive_short_source_id||!job.sha256)throw new ApiError(409,'DRIVE_SHORT_NOT_READY','Video Drive belum siap.')
       },this.actor)
     }
     try{

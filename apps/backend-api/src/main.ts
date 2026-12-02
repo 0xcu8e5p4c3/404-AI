@@ -52,6 +52,7 @@ if (driveResult && !driveResult.success) {
   process.exit(1)
 }
 const drive = driveResult?.success ? {
+  readInbox: process.env.DRIVE_SHORT_INBOX_ENABLED === 'true',
   clientId: driveResult.data.DRIVE_CLIENT_ID, clientSecret: driveResult.data.DRIVE_CLIENT_SECRET,
   redirectUri: driveResult.data.DRIVE_REDIRECT_URI, encryptionKey: Buffer.from(driveResult.data.DRIVE_ENCRYPTION_KEY, 'hex'),
 } : undefined

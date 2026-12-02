@@ -20,11 +20,11 @@ export class GoogleDrive {
   constructor(private token: string, private request = fetch, private delay = (ms: number) =>
     new Promise<void>(resolve => setTimeout(resolve, ms))) {}
 
-  private async send(url: string, init: RequestInit = {}) {
+  private async send(url: string, init: RequestInit = {}, timeout = 8000) {
     init.signal?.throwIfAborted()
     try {
       return await this.request(url, {
-        ...init, redirect: 'manual', signal: AbortSignal.any([AbortSignal.timeout(8000), ...(init.signal ? [init.signal] : [])]),
+        ...init, redirect: 'manual', signal: AbortSignal.any([AbortSignal.timeout(timeout), ...(init.signal ? [init.signal] : [])]),
         headers: { ...init.headers, Authorization: `Bearer ${this.token}` },
       })
     } catch {
@@ -33,9 +33,9 @@ export class GoogleDrive {
     }
   }
 
-  private async retry(url: string, init?: RequestInit) {
+  private async retry(url: string, init?: RequestInit, timeout?: number) {
     for (let attempt = 0; ; attempt++) {
-      const response = await this.send(url, init)
+      const response = await this.send(url, init, timeout)
       if (!retryable(response.status) || attempt === 2) return response
       await response.body?.cancel()
       const wait = Number(response.headers.get('retry-after')) * 1000
@@ -62,8 +62,27 @@ export class GoogleDrive {
     return result.status === 404 ? null : this.metadata(result)
   }
 
+  async *listMp4(folderId: string, signal: AbortSignal) {
+    if (!/^[A-Za-z0-9_-]{1,200}$/.test(folderId)) throw new Error('INVALID_DRIVE_FOLDER')
+    const url = new URL(drive + '/files')
+    url.search = new URLSearchParams({
+      q: `'${folderId}' in parents and trashed = false and mimeType = 'video/mp4'`,
+      fields: 'nextPageToken,files(id,name,mimeType,size,md5Checksum)',
+      pageSize: '100', supportsAllDrives: 'true', includeItemsFromAllDrives: 'true', orderBy: 'createdTime',
+    }).toString()
+    const pageSchema = z.object({ nextPageToken: z.string().optional(), files: z.array(fileSchema) })
+    for (;;) {
+      const response = await this.retry(url.href, { signal })
+      if (!response.ok) throw failure('DRIVE_INBOX_UNAVAILABLE')
+      const page = pageSchema.parse(await response.json())
+      yield page.files
+      if (!page.nextPageToken) break
+      url.searchParams.set('pageToken', page.nextPageToken)
+    }
+  }
+
   async download(id: string, maxBytes: number, signal?: AbortSignal) {
-    const response = await this.retry(`${drive}/files/${encodeURIComponent(id)}?alt=media`, { signal })
+    const response = await this.retry(`${drive}/files/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`, { signal }, 120_000)
     if (!response.ok || !response.body) throw failure()
     const reader = response.body.getReader()
     const chunks: Buffer[] = []

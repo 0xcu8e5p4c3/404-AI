@@ -9,7 +9,7 @@ const uuid=z.uuid()
 const params=z.object({id:uuid})
 const platform=z.enum(['youtube','instagram','facebook'])
 const short=z.string().trim().min(1).max(100)
-const publicationFields=`id,project_id,channel_id,account_id,render_job_id,artifact_id,title,caption,scheduled_at,state,
+const publicationFields=`id,project_id,channel_id,account_id,render_job_id,artifact_id,drive_short_source_id,title,caption,scheduled_at,state,
   approved_at,external_post_id,external_url,error_code,youtube_made_for_kids,youtube_contains_synthetic_media,created_at,updated_at`
 export async function publishingLog(client:pg.PoolClient,project:string,job:string,event:string){
   await client.query('insert into nexus.publishing_logs(project_id,job_id,event) values($1,$2,$3)',[project,job,event])
@@ -106,12 +106,12 @@ export function registerPublishing(app:FastifyInstance,pool:pg.Pool,ownerId:stri
     const {id}=params.parse(request.params)
     const input=z.strictObject({decision:z.enum(['approved','rejected'])}).parse(request.body)
     return http.write(request,reply,`publishing.decision:${id}`,input,async(client,actor)=>{
-      const {rows}=await client.query<{project_id:string;render_job_id:string}>(
+      const {rows}=await client.query<{project_id:string;render_job_id:string|null}>(
         'select project_id,render_job_id from nexus.publishing_jobs where id=$1',[id])
       if(!rows[0])throw new ApiError(404,'NOT_FOUND','Pekerjaan publikasi tidak ditemukan.')
       const job=rows[0]
       await projectForWrite(client,job.project_id)
-      if(input.decision==='approved')await approvedRender(client,job.render_job_id)
+      if(input.decision==='approved'&&job.render_job_id)await approvedRender(client,job.render_job_id)
       const updated=await client.query(`update nexus.publishing_jobs set state=$2,approved_by=$3,approved_at=now(),updated_at=now()
         where id=$1 and (state='draft' or (state='approved' and $2='rejected')) returning ${publicationFields}`,[id,input.decision,actor])
       if(!updated.rowCount)throw new ApiError(409,'PUBLISH_LOCKED','Pekerjaan sudah diputuskan atau sedang diproses.')
@@ -138,6 +138,20 @@ export function registerPublishing(app:FastifyInstance,pool:pg.Pool,ownerId:stri
       await publishingLog(client,job.project_id,id,'publishing.reconcile_requested')
       await audit(client,actor,job.project_id,'publishing.reconcile_requested',id,request.id)
       return updated.rows[0]
+    })
+  })
+  app.get('/api/v1/projects/:id/drive-shorts',request=>{
+    const {id}=params.parse(request.params)
+    const {channel_id}=z.object({channel_id:uuid}).parse(request.query)
+    return http.read(request,async client=>{
+      await requireRow(client,'select id from nexus.channels where project_id=$1 and id=$2',[id,channel_id])
+      return (await client.query(`select s.id,s.name,s.state,s.error_code,
+        coalesce((select json_agg(json_build_object('id',j.id,'state',j.state,'error_code',j.error_code,
+          'external_url',j.external_url,'title',j.title,'caption',j.caption,'platform',a.platform,'account',a.label) order by a.label,j.id)
+          from nexus.publishing_jobs j join nexus.social_accounts a on a.id=j.account_id
+          where j.drive_short_source_id=s.id),'[]'::json) as jobs
+        from nexus.drive_short_sources s where s.project_id=$1 and s.channel_id=$2
+        order by s.created_at desc,s.id desc limit 30`,[id,channel_id])).rows
     })
   })
   app.get('/api/v1/projects/:id/publishing-jobs',request=>{

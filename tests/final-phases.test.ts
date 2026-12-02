@@ -9,6 +9,7 @@ import {createPool,transaction} from '../apps/backend-api/src/database.js'
 import {GoogleDrive} from '../apps/backend-api/src/google-drive.js'
 import {Platforms} from '../workers/publishing-worker/platforms.js'
 import {EmployeeEngine} from '../workers/ai-worker/engine.js'
+import {DriveShortEngine,freeModel} from '../workers/drive-short-worker/engine.js'
 import {PublishingEngine} from '../workers/publishing-worker/engine.js'
 
 const dbUrl=process.env.TEST_DATABASE_URL
@@ -322,6 +323,65 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   assert.equal(captionDraft.script_version,next.version)
   assert.equal(captionDraft.platform,'facebook')
   assert.equal(production.renders.find((entry:{id:string})=>entry.id===verifiedRender.id).passed,true)
+
+  const mp4=Buffer.from('ready-to-upload MP4 fixture')
+  const file={id:'ready-drive-file',name:'Siap tayang.mp4',mimeType:'video/mp4',
+    size:String(mp4.length),md5Checksum:createHash('md5').update(mp4).digest('hex')}
+  let pageRequests=0
+  const inbox=new GoogleDrive('drive-fixture',async target=>{
+    const url=new URL(String(target))
+    if(url.searchParams.get('alt')==='media')return new Response(new Uint8Array(mp4))
+    assert.equal(url.searchParams.get('q'),"'inbox' in parents and trashed = false and mimeType = 'video/mp4'")
+    pageRequests++
+    return Response.json(url.searchParams.get('pageToken')?{files:[file]}:{nextPageToken:'next',files:[]})
+  })
+  assert.equal(freeModel.safeParse('openrouter/auto').success,false)
+  assert.equal(freeModel.safeParse('openrouter/free').success,true)
+  assert.equal(freeModel.safeParse('google/example:free').success,true)
+  const ready=new DriveShortEngine(pool,actor,{project,channel,folder:'inbox',accounts:[account.id],
+    youtube:{madeForKids:false,syntheticMedia:false}},async()=>inbox,{
+    transcribe:async video=>{assert.deepEqual(video,mp4);return 'Transkrip video sudah siap.'},
+    provider:async()=>new OpenRouterProvider('openrouter/free','fixture-openrouter',async (_target,options)=>{
+      const query=JSON.parse(String(options?.body))
+      assert.equal(query.model,'openrouter/free')
+      assert.match(JSON.stringify(query.messages),/Transkrip video sudah siap/)
+      return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({
+        title:'Video dari Drive',caption:'Caption dari transkrip video.',
+      })}}],usage:{prompt_tokens:15,completion_tokens:10}})
+    }),
+  })
+  await ready.scan(signal)
+  await ready.scan(signal)
+  assert.equal(pageRequests,4)
+  const statuses=()=>request(prefix+'/drive-shorts?channel_id='+channel)
+  assert.equal((await statuses()).length,1)
+  assert.equal(await ready.once(signal),true)
+  assert.equal(await ready.once(signal),false)
+  const source=(await statuses())[0]
+  assert.equal(source.state,'ready')
+  assert.equal(source.jobs.length,1)
+  const direct=await request('/api/v1/publishing-jobs/'+source.jobs[0].id)
+  assert.equal(direct.render_job_id,null)
+  assert.equal(direct.artifact_id,null)
+  assert.equal(direct.state,'approved')
+  assert.equal(direct.caption,'Caption dari transkrip video.')
+  let directUploads=0
+  const directPlatforms=new Platforms('v24.0',async (target,options)=>{
+    const url=new URL(String(target))
+    if(url.pathname.endsWith('/channels'))return Response.json({items:[{id:external}]})
+    if(options?.method==='POST')return new Response(null,{headers:{location:'https://www.googleapis.com/upload/youtube/v3/videos?upload_id=direct'}})
+    if(options?.method==='PUT'){
+      directUploads++
+      assert.deepEqual(options.body,new Uint8Array(mp4))
+      return Response.json({id:'Direct12345'})
+    }
+    return Response.json({items:[{snippet:{channelId:external},status:{uploadStatus:'processed',privacyStatus:'public'}}]})
+  })
+  const publisher=new PublishingEngine(pool,actor,directPlatforms,async()=>inbox,()=> 'fixture-token')
+  assert.equal(await publisher.once(signal),true)
+  assert.equal(await publisher.once(signal),false)
+  assert.equal(directUploads,1)
+  assert.equal((await statuses())[0].jobs[0].state,'published')
 
 })
 

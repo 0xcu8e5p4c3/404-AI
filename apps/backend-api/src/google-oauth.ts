@@ -8,6 +8,7 @@ export type DriveSettings = {
   clientId: string
   clientSecret: string
   redirectUri: string
+  readInbox?: boolean
   encryptionKey: Buffer
 }
 
@@ -46,7 +47,7 @@ export class GoogleOAuth {
     const url = new URL('https://accounts.google.com/o/oauth2/v2/auth')
     url.search = new URLSearchParams({
       client_id: this.settings.clientId, redirect_uri: this.settings.redirectUri, response_type: 'code',
-      scope, access_type: 'offline', prompt: 'consent', state,
+      scope: this.settings.readInbox ? scope + ' https://www.googleapis.com/auth/drive.readonly' : scope, access_type: 'offline', prompt: 'consent', state,
       code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
     }).toString()
     return url.href
