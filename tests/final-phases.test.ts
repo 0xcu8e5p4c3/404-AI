@@ -43,6 +43,18 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   }
   const project=(await request('/api/v1/projects',{name:'Final Phase'})).id
   const channel=(await request(`/api/v1/projects/${project}/channels`,{name:'Nusantara'})).id
+  const manualPath=`/api/v1/projects/${project}/channels/${channel}/manual-tasks`
+  const templates=await request(manualPath)
+  assert.equal(templates.length,8)
+  assert(templates.every((task:{task_id:string|null})=>task.task_id===null))
+  const {tasks:assigned}=await request(manualPath,{})
+  assert.equal(assigned.length,8)
+  assert(assigned.every((task:{status:string})=>task.status==='assigned'))
+  assert.match(assigned.find((task:{slug:string})=>task.slug==='gilang').title,/Thumbnail/)
+  const dindaTask=assigned.find((task:{slug:string})=>task.slug==='dinda')
+  const {tasks:completed}=await request(manualPath+'/'+dindaTask.task_id+'/complete',{version:dindaTask.version},200)
+  assert.equal(completed.find((task:{slug:string})=>task.slug==='dinda').status,'completed')
+  assert.deepEqual((await request(manualPath,{})).tasks,completed)
   Object.assign(calendarAutomation,{projectId:project,channelId:channel})
   const prefix=`/api/v1/projects/${project}`
   const plan={project_id:project,channel_id:channel,start_date:'2026-12-01',

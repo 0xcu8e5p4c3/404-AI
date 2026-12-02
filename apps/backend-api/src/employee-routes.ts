@@ -154,7 +154,7 @@ export function registerEmployees(app: FastifyInstance, pool: pg.Pool, ownerId: 
         [conversation.project_id,`Percakapan · ${worker.rows[0].name}`]) :
         (await client.query<Awaited<ReturnType<typeof requireRow>>>(
           `update nexus.tasks set status='queued',version=version+1,updated_at=now()
-           where id=$1 and project_id=$2 and status in ('pending','assigned') returning *`,[input.task_id,conversation.project_id])).rows[0]
+           where id=$1 and project_id=$2 and manual_employee_id is null and status in ('pending','assigned') returning *`,[input.task_id,conversation.project_id])).rows[0]
       if (!task) throw new ApiError(409,'TASK_NOT_DISPATCHABLE','Task harus berasal dari project ini dan siap ditugaskan.')
       const history = await client.query(
         `select sender,left(body,1500) body from nexus.messages where conversation_id=$1

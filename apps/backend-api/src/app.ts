@@ -1,3 +1,4 @@
+import { registerManualTasks } from './manual-tasks.js'
 import { registerProfile } from './profile-routes.js'
 import { registerOfficeStatic } from './office-static.js'
 import Fastify, { LogController, type FastifyReply, type FastifyRequest } from 'fastify'
@@ -229,6 +230,7 @@ export function buildApp(pool: pg.Pool, settings: Settings) {
   app.register(websocket,{options:{maxPayload:1024}})
   app.register(async office=>registerOffice(office,pool,settings.ownerId,settings.telegram))
   registerEmployees(app, pool, settings.ownerId)
+  registerManualTasks(app, pool, settings.ownerId)
   registerProfile(app,pool,settings.ownerId,settings.profileKey,settings.githubFetch)
   return app
 }

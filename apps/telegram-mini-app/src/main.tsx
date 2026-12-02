@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client'
 import {api,type Resource,type Snapshot} from './api'
 import OfficeMap from './OfficeMap'
 import Chat from './Chat'
+import ManualTasks from './ManualTasks'
 import DriveShorts from './DriveShorts'
 import Calendar, {type RevisionTarget} from './Calendar'
 import { Profile, Skills } from './Profile'
@@ -242,6 +243,7 @@ function App(){
             <label className="selector panel-choice">Channel<select value={channel} onChange={event=>setChannel(event.target.value)}>
               <option value="">Pilih channel</option>{channels.map(item=><option key={item.id} value={item.id}>{String(item.name)}</option>)}
             </select></label>
+            {channel&&<ManualTasks key={`manual-${channel}`} token={token} project={project} channel={channel}/>}
             {channel&&<DriveShorts key={channel} token={token} project={project} channel={channel}/>}
             {channel?<Calendar key={channel} token={token} project={project} channel={channel}
               channelName={String(activeChannel?.name??'')} timezone={String(activeChannel?.timezone??'Asia/Jakarta')}
