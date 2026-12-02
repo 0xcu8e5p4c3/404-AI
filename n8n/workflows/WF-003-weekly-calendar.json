@@ -1,0 +1,36 @@
+{
+  "name": "WF-003 v1 - 404 AI weekly calendar",
+  "active": false,
+  "nodes": [
+    {
+      "id": "friday",
+      "name": "Friday at 17:00 WIB",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0],
+      "parameters": {"rule":{"interval":[{"field":"cronExpression","expression":"0 17 * * 5"}]}}
+    },
+    {
+      "id": "calendar",
+      "name": "Queue Sasa proposal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [240, 0],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $vars.NEXUS_URL + '/api/v1/internal/workflows/WF-003/runs' }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { start_date: $now.setZone('Asia/Jakarta').plus({ weeks: 1 }).startOf('week').toISODate() } }}",
+        "options": {"timeout":15000}
+      }
+    }
+  ],
+  "connections": {"Friday at 17:00 WIB":{"main":[[{"node":"Queue Sasa proposal","type":"main","index":0}]]}},
+  "settings": {"timezone":"Asia/Jakarta","executionTimeout":90}
+}

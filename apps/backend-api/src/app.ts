@@ -11,7 +11,7 @@ import { ApiError, transaction } from './database.js'
 import { registerDrive } from './drive-routes.js'
 import { registerProduction } from './production-routes.js'
 import { registerOffice, type TelegramSettings } from './office-routes.js'
-import { registerContent } from './content-routes.js'
+import { registerContent, type CalendarAutomation } from './content-routes.js'
 import { registerPublishing } from './publishing-routes.js'
 import { registerOperations } from './operations-routes.js'
 import { registerEmployees } from './employee-routes.js'
@@ -44,7 +44,7 @@ const taskQuery = pagination.extend({ project_id: uuid })
 const actionBody = z.strictObject({ version: z.number().int().min(1) })
 const keyHeader = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/)
 
-type Settings = { botToken: string; ownerId: string; logger?: boolean; drive?: DriveSettings; driveFetch?: typeof fetch; telegram?: TelegramSettings; workflowToken?: string; profileKey?: string; githubFetch?: typeof fetch }
+type Settings = { botToken: string; ownerId: string; logger?: boolean; drive?: DriveSettings; driveFetch?: typeof fetch; telegram?: TelegramSettings; workflowToken?: string; calendarAutomation?: CalendarAutomation; profileKey?: string; githubFetch?: typeof fetch }
 type Work = (client: pg.PoolClient, actor: string) => Promise<unknown>
 
 function output(request: FastifyRequest, data: unknown, error: unknown = null) {
@@ -223,7 +223,7 @@ export function buildApp(pool: pg.Pool, settings: Settings) {
   registerOfficeStatic(app)
   registerDrive(app, pool, settings.ownerId, settings.drive, settings.driveFetch)
   registerProduction(app, pool, settings.ownerId)
-  registerContent(app, pool, settings.ownerId)
+  registerContent(app, pool, settings.ownerId, settings.calendarAutomation)
   registerPublishing(app, pool, settings.ownerId)
   registerOperations(app, pool, settings.ownerId, settings.workflowToken)
   app.register(websocket,{options:{maxPayload:1024}})

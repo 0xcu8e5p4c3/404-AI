@@ -10,6 +10,9 @@ const settings = z.object({
   DATABASE_URL: z.url().refine(value => /^postgres(ql)?:\/\//.test(value)),
   TELEGRAM_BOT_TOKEN: z.string().min(10),
   TELEGRAM_OWNER_ID: z.string().regex(/^[1-9]\d{0,15}$/),
+  N8N_CALENDAR_TOKEN: optionalEnv(z.string().min(32)),
+  N8N_CALENDAR_PROJECT_ID: optionalEnv(z.string().uuid()),
+  N8N_CALENDAR_CHANNEL_ID: optionalEnv(z.string().uuid()),
   N8N_REPORT_TOKEN: optionalEnv(z.string().min(32)),
   TELEGRAM_WEBHOOK_SECRET: optionalEnv(z.string().regex(/^[A-Za-z0-9_-]{16,256}$/)),
   TELEGRAM_MINI_APP_URL: optionalEnv(z.string().refine(value => URL.parse(value)?.protocol === 'https:')),
@@ -23,6 +26,13 @@ if (!settings.success) {
 }
 
 const config = settings.data
+const calendarOptions=[config.N8N_CALENDAR_TOKEN,config.N8N_CALENDAR_PROJECT_ID,config.N8N_CALENDAR_CHANNEL_ID]
+if(calendarOptions.some(Boolean)&&!calendarOptions.every(Boolean)){
+  console.error('Isi N8N_CALENDAR_TOKEN, N8N_CALENDAR_PROJECT_ID, dan N8N_CALENDAR_CHANNEL_ID untuk workflow kalender.')
+  process.exit(1)
+}
+const calendarAutomation=config.N8N_CALENDAR_TOKEN?{token:config.N8N_CALENDAR_TOKEN,
+  projectId:config.N8N_CALENDAR_PROJECT_ID!,channelId:config.N8N_CALENDAR_CHANNEL_ID!}:undefined
 const driveVariables = ['DRIVE_CLIENT_ID', 'DRIVE_CLIENT_SECRET', 'DRIVE_REDIRECT_URI', 'DRIVE_ENCRYPTION_KEY']
 const driveEnabled = driveVariables.some(key => Boolean(process.env[key]?.trim()))
 const driveResult = driveEnabled ? z.object({
@@ -48,7 +58,7 @@ const drive = driveResult?.success ? {
 
 const pool = createPool(config.DATABASE_URL)
 const app = buildApp(pool, {
-  botToken: config.TELEGRAM_BOT_TOKEN, ownerId: config.TELEGRAM_OWNER_ID, logger: true, drive, workflowToken:config.N8N_REPORT_TOKEN, profileKey:config.PROFILE_ENCRYPTION_KEY,
+  botToken: config.TELEGRAM_BOT_TOKEN, ownerId: config.TELEGRAM_OWNER_ID, logger: true, drive, workflowToken:config.N8N_REPORT_TOKEN, calendarAutomation, profileKey:config.PROFILE_ENCRYPTION_KEY,
   telegram: config.TELEGRAM_WEBHOOK_SECRET ? {secret:config.TELEGRAM_WEBHOOK_SECRET,miniAppUrl:config.TELEGRAM_MINI_APP_URL} : undefined,
 })
 pool.on('error', error => app.log.error({ code: (error as NodeJS.ErrnoException).code }, 'Database idle connection failed'))

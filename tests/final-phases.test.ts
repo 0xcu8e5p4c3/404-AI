@@ -17,9 +17,10 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   const botToken='fixture:final-telegram-token'
   const secret='fixture_telegram_webhook_secret'
   const ownerId=String(BigInt(Date.now())*1000n+BigInt(process.pid%1000))
+  const calendarAutomation={token:'fixture_calendar_token_32_chars_safe',projectId:'',channelId:''}
   const profileKey='1'.repeat(64)
   const githubKey='fixture-github-key'
-  const app=buildApp(pool,{botToken,ownerId,profileKey,githubFetch:async(url,options)=>{
+  const app=buildApp(pool,{botToken,ownerId,profileKey,calendarAutomation,githubFetch:async(url,options)=>{
     assert.equal(String(url),'https://api.github.com/repos/owner/repo/contents/SKILL.md?ref=main')
     assert.equal(new Headers(options?.headers).get('authorization'),'Bearer '+githubKey)
     const instructions='Gunakan bahasa Indonesia yang jelas.'
@@ -42,6 +43,7 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   }
   const project=(await request('/api/v1/projects',{name:'Final Phase'})).id
   const channel=(await request(`/api/v1/projects/${project}/channels`,{name:'Nusantara'})).id
+  Object.assign(calendarAutomation,{projectId:project,channelId:channel})
   const prefix=`/api/v1/projects/${project}`
   const plan={project_id:project,channel_id:channel,start_date:'2026-12-01',
     items:Array.from({length:7},(_,i)=>({title:`Ide ${i+1}`,brief:`Arahan ${i+1}`}))}
@@ -216,6 +218,20 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   assert(log.some((message:{sender:string;worker_name:string;body:string})=>
     message.sender==='owner'&&message.worker_name==='Sasa'&&message.body==='Pindahkan ke tanggal 27 dan ganti topik.'))
   assert(log.some((message:{sender:string;body:string})=>message.sender==='employee'&&message.body.includes('Ide pengganti')))
+  const automated=(date:string,secret=calendarAutomation.token)=>app.inject({method:'POST',
+    url:'/api/v1/internal/workflows/WF-003/runs',headers:{authorization:'Bearer '+secret},
+    payload:{start_date:date}})
+  assert.equal((await automated('2026-12-28','wrong')).statusCode,401)
+  assert.equal((await automated('2026-12-29')).statusCode,400)
+  await request(prefix+'/control',{action:'pause'},200)
+  assert.equal((await automated('2026-12-28')).json().data.status,'skipped_paused')
+  await request(prefix+'/control',{action:'resume'},200)
+  const automatedRuns=await Promise.all([automated('2026-12-28'),automated('2026-12-28')])
+  assert.equal(automatedRuns[0].statusCode,200,automatedRuns[0].body)
+  assert.equal(automatedRuns[1].statusCode,200,automatedRuns[1].body)
+  assert.equal(automatedRuns[0].json().data.status,'queued')
+  assert.equal(automatedRuns[0].json().data.id,automatedRuns[1].json().data.id)
+  assert.equal((await request(prefix+`/calendar?channel_id=${channel}&from=2026-12-28`)).length,0)
   const bytes=Buffer.from('fixture mp4 bytes')
   const digest=createHash('sha256').update(bytes).digest('hex')
   const media=await transaction(pool,async client=>{

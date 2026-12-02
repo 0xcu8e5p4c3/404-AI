@@ -13,7 +13,12 @@ function dateLabel(date:string){
 export default function Calendar({token,project,channel,channelName,timezone,onRevise}:{
   token:string;project:string;channel:string;channelName:string;timezone:string;onRevise:(item:RevisionTarget)=>void
 }){
-  const [start,setStart]=useState(()=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta'}).format(new Date()))
+  const [start,setStart]=useState(()=>{
+    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta'}).format(new Date())
+    const monday=new Date(today+'T12:00:00Z')
+    monday.setUTCDate(monday.getUTCDate()-(monday.getUTCDay()+6)%7)
+    return monday.toISOString().slice(0,10)
+  })
   const [items,setItems]=useState<ScheduleItem[]>([])
   const [proposals,setProposals]=useState<Proposal[]>([])
   const [reload,setReload]=useState(0)

@@ -1,10 +1,11 @@
+import {timingSafeEqual} from 'node:crypto'
 import {decideEmployeeApproval} from './employee-routes.js'
 import type { FastifyInstance } from 'fastify'
 import type pg from 'pg'
 import { z } from 'zod'
 import { sceneSchema } from '../../../video/scene.js'
-import { audit, projectForWrite, requireRow, taskEvent } from './core.js'
-import { ApiError } from './database.js'
+import { audit, idempotent, projectForWrite, requireRow, taskEvent } from './core.js'
+import { ApiError, transaction } from './database.js'
 import { ownerHttp } from './owner-http.js'
 
 function dayOffset(date:string,offset:number){
@@ -25,7 +26,9 @@ const script = z.strictObject({
 })
 type Content = {id:string;project_id:string;channel_id:string;revision:number;plan_state:string}
 
-export function registerContent(app: FastifyInstance,pool: pg.Pool,ownerId: string) {
+export type CalendarAutomation={token:string;projectId:string;channelId:string}
+
+export function registerContent(app: FastifyInstance,pool: pg.Pool,ownerId: string,automation?:CalendarAutomation) {
   const http = ownerHttp(pool,ownerId)
   app.post('/api/v1/content-plans',(request,reply)=>{
     const input=plan.parse(request.body)
@@ -137,29 +140,60 @@ export function registerContent(app: FastifyInstance,pool: pg.Pool,ownerId: stri
       return rows.map(({output,...row})=>({...row,entries:row.status==='awaiting_approval'?parseProposal(output,row.purpose,row.start_date):null}))
     })
   })
-  app.post('/api/v1/calendar-proposals/generate',(request,reply)=>{
-    const input=scope.parse(request.body)
-    return http.write(request,reply,`calendar.propose:${input.project_id}`,input,async(client,actor)=>{
-      await projectForWrite(client,input.project_id)
+  async function generateWeekly(client:pg.PoolClient,actor:string,input:z.infer<typeof scope>,automated=false){
+      if(!automated)await projectForWrite(client,input.project_id)
       const channel=await client.query<{name:string;timezone:string}>(
         'select name,timezone from nexus.channels where id=$1 and project_id=$2',[input.channel_id,input.project_id])
       if(!channel.rows[0])throw new ApiError(404,'NOT_FOUND','Channel tidak ditemukan.')
       const exists=await client.query(
         `select 1 from nexus.content_items where channel_id=$1 and scheduled_date between $2::date and $2::date+6`,
         [input.channel_id,input.start_date])
-      if(exists.rowCount)throw new ApiError(409,'CALENDAR_EXISTS','Gunakan Chat Sasa untuk mengubah jadwal yang sudah ada.')
+      if(exists.rowCount){
+        if(automated)return {status:'already_scheduled'}
+        throw new ApiError(409,'CALENDAR_EXISTS','Gunakan Chat Sasa untuk mengubah jadwal yang sudah ada.')
+      }
       const prior=await client.query(
         `select 1 from nexus.employee_runs where project_id=$1 and input->>'channelId'=$2 and input->>'startDate'=$3
          and input->>'purpose'='schedule_week' and status in ('queued','running','awaiting_approval')`,
         [input.project_id,input.channel_id,input.start_date])
-      if(prior.rowCount)throw new ApiError(409,'PROPOSAL_PENDING','Sudah ada usulan aktif untuk minggu ini.')
+      if(prior.rowCount){
+        if(automated)return {status:'already_proposed'}
+        throw new ApiError(409,'PROPOSAL_PENDING','Sudah ada usulan aktif untuk minggu ini.')
+      }
       const ideas=await client.query<{title:string}>(
         'select title from nexus.content_items where channel_id=$1 order by scheduled_date desc limit 25',[input.channel_id])
       const message='Tolong siapkan kalender konten untuk tujuh hari mulai '+input.start_date+'.'
       const text=`${message} Channel: ${channel.rows[0].name}. Zona waktu ${channel.rows[0].timezone}. Tentukan ide, ringkasan, dan jam lokal. Hindari judul ${JSON.stringify(ideas.rows.map(row=>row.title))}. Jawab hanya array JSON berisi tujuh objek {"date":"YYYY-MM-DD","time":"HH:mm","title":"...","brief":"..."}, satu per tanggal dari ${input.start_date} sampai ${dayOffset(input.start_date,6)}.`
       return queueDraft(client,actor,input.project_id,input.channel_id,'sasa','Kalender bersama Sasa',text,
         {purpose:'schedule_week',channelId:input.channel_id,startDate:input.start_date},message)
-    })
+  }
+  app.post('/api/v1/calendar-proposals/generate',(request,reply)=>{
+    const input=scope.parse(request.body)
+    return http.write(request,reply,`calendar.propose:${input.project_id}`,input,
+      (client,actor)=>generateWeekly(client,actor,input))
+  })
+  app.post('/api/v1/internal/workflows/WF-003/runs',async(request)=>{
+    const supplied=Buffer.from(request.headers.authorization??'')
+    const expected=Buffer.from('Bearer '+(automation?.token??''))
+    if(!automation||supplied.length!==expected.length||!timingSafeEqual(supplied,expected)){
+      throw new ApiError(401,'UNAUTHORIZED','Token workflow kalender tidak valid.')
+    }
+    const {start_date}=z.strictObject({start_date:z.iso.date()}).parse(request.body)
+    if(new Date(start_date+'T00:00:00Z').getUTCDay()!==1){
+      throw new ApiError(400,'INVALID_WEEK','Tanggal workflow harus hari Senin.')
+    }
+    const actor=(await pool.query<{id:string}>('select id from nexus.users where telegram_id=$1',[ownerId])).rows[0]?.id
+    if(!actor)throw new ApiError(409,'OWNER_REQUIRED','Owner belum login.')
+    const input={project_id:automation.projectId,channel_id:automation.channelId,start_date}
+    const data=await transaction(pool,async client=>{
+      // Pausing the project must not consume this week's workflow key.
+      await projectForWrite(client,input.project_id)
+      const state=await client.query('select 1 from nexus.projects where id=$1 and paused_at is null',[input.project_id])
+      if(!state.rowCount)return {status:'skipped_paused'}
+      return idempotent(client,actor,`calendar.workflow:${input.project_id}:${input.channel_id}`,start_date,input,
+        ()=>generateWeekly(client,actor,input,true))
+    },actor)
+    return {success:true,data,error:null}
   })
   app.post('/api/v1/content/:id/schedule-request',(request,reply)=>{
     const {id}=idParam.parse(request.params)

@@ -63,3 +63,9 @@ Buka **Chat** dari Mini App, pilih project, dan aktifkan pekerja yang ingin diaj
 Jalankan migrasi sebelum memakai kalender. Di **Pekerjaan**, pilih channel dan minggu, lalu tekan **Minta jadwal ke Sasa**. AI worker membuat tujuh usulan berisi ide dan jam lokal channel. Jadwal disimpan setelah Owner menekan **Setujui**. Pilih **Chat Sasa** pada usulan atau item kalender untuk meminta perubahan. Perubahan yang masih menunggu persetujuan tidak mengubah jadwal yang sudah tersimpan. Satu channel tetap memiliki paling banyak satu item per tanggal.
 
 **Chat** menampilkan log pesan Owner dan tanggapan pekerja yang tersimpan pada project. Filter pekerja membantu melihat percakapan dan usulan Sasa. AI worker harus aktif untuk membalas atau menyiapkan jadwal.
+
+### Otomatisasi kalender dengan n8n
+
+Impor `n8n/workflows/WF-003-weekly-calendar.json` dalam keadaan nonaktif. Workflow mengantrekan usulan Sasa setiap Jumat pukul 17.00 WIB untuk minggu berikutnya. Siapkan `N8N_CALENDAR_TOKEN` acak (minimal 32 karakter), `N8N_CALENDAR_PROJECT_ID`, dan `N8N_CALENDAR_CHANNEL_ID` di backend. Owner perlu pernah login dan Sasa harus aktif pada project tujuan.
+
+Di n8n, isi variabel `NEXUS_URL` dengan origin backend tanpa slash terakhir, atau isi URL node HTTP secara langsung. Pilih credential Header Auth bernama `Authorization` dengan nilai `Bearer <N8N_CALENDAR_TOKEN>`. Jalankan manual untuk memeriksa hasil `queued`, kemudian aktifkan workflow. AI worker harus berjalan untuk membuat usulan. Usulan diperiksa di **Pekerjaan** untuk minggu yang dimulai Senin berikutnya. Pengulangan untuk minggu yang sama tidak membuat job ganda. Workflow tidak melakukan approval, rendering, atau publikasi.
