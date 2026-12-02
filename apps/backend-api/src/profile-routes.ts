@@ -3,7 +3,7 @@ import type pg from 'pg'
 import {z} from 'zod'
 import {ApiError,transaction} from './database.js'
 import {envelope,ownerHttp} from './owner-http.js'
-import {providerName,readOpenRouterModel,readProfileSecret,saveSecret} from './profile-secrets.js'
+import {providerName,readOpenRouterModel,saveSecret} from './profile-secrets.js'
 
 export function githubMarkdown(input:string){
   const url=URL.parse(input)
@@ -36,7 +36,7 @@ export function registerProfile(app:FastifyInstance,pool:pg.Pool,ownerId:string,
   app.get('/api/v1/profile',async(request,reply)=>{
     reply.header('Cache-Control','no-store')
     return http.read(request,async (client,actor)=>{
-      const {rows}=await client.query('select provider,updated_at from nexus.profile_credentials order by provider')
+      const {rows}=await client.query("select provider,updated_at from nexus.profile_credentials where provider <> 'github' order by provider")
       return {telegram_id:ownerId,storage_enabled:Boolean(key),credentials:rows,
         openrouter_model:await readOpenRouterModel(client,actor)??null}
     })
@@ -59,7 +59,7 @@ export function registerProfile(app:FastifyInstance,pool:pg.Pool,ownerId:string,
   })
   app.post('/api/v1/profile/credentials/:provider',async(request,reply)=>{
     const actor=await http.actor(request)
-    const {provider}=z.object({provider:providerName}).parse(request.params)
+    const {provider}=z.object({provider:providerName.exclude(['github'])}).parse(request.params)
     const input=z.discriminatedUnion('action',[
       z.strictObject({action:z.literal('save'),api_key:z.string().trim().min(8).max(2048).regex(/^[\x21-\x7e]+$/)}),
       z.strictObject({action:z.literal('remove')}),
@@ -78,18 +78,16 @@ export function registerProfile(app:FastifyInstance,pool:pg.Pool,ownerId:string,
     return envelope(request,{provider,configured:input.action==='save'})
   })
   app.post('/api/v1/skills/github-preview',{config:{rateLimit:{max:15,timeWindow:'1 minute'}}},async(request,reply)=>{
-    const actor=await http.actor(request)
+    await http.actor(request)
     const {link}=z.strictObject({link:z.string().trim().max(600)}).parse(request.body)
     const {endpoint,name}=githubMarkdown(link)
-    const secret=await readProfileSecret(pool,actor,'github',key)
     let response:Response
     try{
       response=await requestGitHub(endpoint,{redirect:'error',signal:AbortSignal.timeout(8000),headers:{
         Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28',
-        ...(secret?{Authorization:`Bearer ${secret}`}:{}),
       }})
     }catch{throw new ApiError(502,'GITHUB_UNAVAILABLE','GitHub belum dapat dihubungi.')}
-    if(!response.ok)throw new ApiError(422,'GITHUB_SKILL_UNAVAILABLE','File tidak dapat dibaca. Periksa tautan dan izin token GitHub.')
+    if(!response.ok)throw new ApiError(422,'GITHUB_SKILL_UNAVAILABLE','File tidak dapat dibaca. Periksa tautan dan pastikan repositori dapat diakses publik.')
     const size=Number(response.headers.get('content-length'))
     if(size>36_000)throw new ApiError(422,'SKILL_TOO_LARGE','Berkas skill terlalu besar.')
     const reader=response.body?.getReader()

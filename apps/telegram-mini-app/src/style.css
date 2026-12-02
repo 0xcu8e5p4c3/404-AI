@@ -205,3 +205,9 @@ form+form{border-color:#363636}progress{accent-color:#ececec}
   .schedule-row{grid-template-columns:75px minmax(0,1fr);gap:7px;padding-inline:10px}.schedule-row>button{grid-column:2;justify-self:start}
   .chat-timeline,.log-composer{padding-inline:10px}
 }
+.production-controls{min-width:0;border:0;margin:12px 0 0;padding:0}
+.production-controls>legend{font-weight:700}
+.production-controls>article{border-top:1px solid #404040;padding:10px 0;overflow-wrap:anywhere}
+.production-controls details{margin:12px 0}
+.production-controls textarea{width:100%}
+@media(max-width:720px){.schedule-row>.settings-actions{grid-column:2}}

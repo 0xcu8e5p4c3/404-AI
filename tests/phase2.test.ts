@@ -106,6 +106,8 @@ test('Drive OAuth and media routes with real PostgreSQL and a simulated Google A
   const post = (url: string, payload?: object) => app.inject({
     method: 'POST', url, payload, headers: { ...auth, 'idempotency-key': randomUUID() },
   })
+  const driveStatus = async () => (await app.inject({url:'/api/v1/integrations/google-drive',headers:auth})).json().data
+  assert.deepEqual(await driveStatus(), {enabled:true,connected:false})
   const authorization = await post('/api/v1/integrations/google-drive/authorize')
   assert.equal(authorization.statusCode, 200, authorization.body)
   const url = new URL(authorization.json().data.authorization_url)
@@ -113,6 +115,7 @@ test('Drive OAuth and media routes with real PostgreSQL and a simulated Google A
   challenge = url.searchParams.get('code_challenge')
   const callback = `/api/v1/integrations/google-drive/callback?code=fixture&state=${url.searchParams.get('state')}`
   assert.equal((await app.inject(callback)).statusCode, 200)
+  assert.deepEqual(await driveStatus(), {enabled:true,connected:true})
   assert.equal((await app.inject(callback)).json().error.code, 'DRIVE_STATE_INVALID')
   const project = (await post('/api/v1/projects', { name: 'Drive Project' })).json().data.id
   const channel = (await post(`/api/v1/projects/${project}/channels`, { name: 'Drive Channel' })).json().data.id

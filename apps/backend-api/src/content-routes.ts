@@ -17,7 +17,7 @@ function dayOffset(date:string,offset:number){
 const idParam = z.object({id:z.uuid()})
 const item = z.strictObject({title:z.string().trim().min(1).max(120),brief:z.string().trim().min(1).max(2000)})
 const scope=z.strictObject({project_id:z.uuid(),channel_id:z.uuid(),start_date:z.iso.date()})
-const seven=z.array(item).length(7).refine(items=>
+const seven=z.array(item.extend({time:z.iso.time({precision:-1}).optional()})).length(7).refine(items=>
   new Set(items.map(it=>it.title.normalize('NFKC').toLocaleLowerCase('id-ID'))).size===7,
   {message:'Judul dalam kalender harus unik'})
 const plan=z.union([scope.extend({items:seven}),scope.extend({source_run_id:z.uuid()})])
@@ -58,11 +58,11 @@ export function registerContent(app: FastifyInstance,pool: pg.Pool,ownerId: stri
       const items=[]
       for(const [day,entry] of entries.entries()){
         const content=await requireRow(client,
-          `insert into nexus.content_items(project_id,channel_id,plan_id,scheduled_date,title,brief)
-           values($1,$2,$3,$4::date+$5::int,$6,$7) returning *`,
-          [input.project_id,input.channel_id,stored.id,input.start_date,day,entry.title,entry.brief])
-        await client.query('insert into nexus.content_versions(project_id,content_id,revision,title,brief) values($1,$2,1,$3,$4)',
-          [input.project_id,content.id,entry.title,entry.brief])
+          `insert into nexus.content_items(project_id,channel_id,plan_id,scheduled_date,title,brief,scheduled_time)
+           values($1,$2,$3,$4::date+$5::int,$6,$7,$8) returning *`,
+          [input.project_id,input.channel_id,stored.id,input.start_date,day,entry.title,entry.brief,entry.time??null])
+        await client.query('insert into nexus.content_versions(project_id,content_id,revision,title,brief,scheduled_date,scheduled_time) values($1,$2,1,$3,$4,$5,$6)',
+          [input.project_id,content.id,entry.title,entry.brief,dayOffset(input.start_date,day),entry.time??null])
         items.push(content)
       }
       await audit(client,actor,input.project_id,'content.plan_created',stored.id,request.id)
@@ -70,7 +70,7 @@ export function registerContent(app: FastifyInstance,pool: pg.Pool,ownerId: stri
     })
   })
   async function queueDraft(
-    client:pg.PoolClient,actor:string,project:string,channel:string,slug:'sasa'|'fajar',title:string,
+    client:pg.PoolClient,actor:string,project:string,channel:string,slug:'sasa'|'fajar'|'gilang',title:string,
     text:string,context:Record<string,string|number|undefined>,ownerMessage=text,
   ){
     const {rows}=await client.query<{id:string;name:string;role:string}>(
@@ -318,10 +318,28 @@ export function registerContent(app: FastifyInstance,pool: pg.Pool,ownerId: stri
   }
   app.get('/api/v1/content/:id/versions',request=>{
     const {id}=idParam.parse(request.params)
-    return http.read(request,async client=>{
+    return http.read(request,async (client,nexusActor)=>{
       const detail=await content(client,id)
       return {content:detail,
         revisions:(await client.query('select * from nexus.content_versions where content_id=$1 order by revision desc limit 50',[id])).rows,
+        drafts:(await client.query(`select r.id,r.status,r.output,r.review_reason,r.input->>'purpose' as purpose,
+          r.input->>'platform' as platform,(r.input->>'scriptVersion')::int as script_version,a.id as approval_id
+          from nexus.employee_runs r left join nexus.approval_requests a on a.run_id=r.id and a.state='pending'
+          where r.project_id=$1 and r.owner_id=$2 and r.input->>'contentId'=$3 and r.input->>'revision'=$4
+            and r.input->>'purpose' in ('script','caption')
+          order by r.created_at desc,r.id desc limit 20`,[detail.project_id,nexusActor,id,String(detail.revision)])).rows,
+        renders:(await client.query(`select r.id,r.state,r.progress,r.result,r.error_code,
+          r.manifest->>'scriptVersion' as script_version,q.passed,q.note
+          from nexus.render_jobs r left join nexus.creative_qc q on q.render_job_id=r.id
+          where r.project_id=$1 and r.channel_id=$2 and r.content_id=$3
+          order by r.created_at desc,r.id desc limit 20`,[detail.project_id,detail.channel_id,id])).rows,
+        accounts:(await client.query(`select id,label,platform from nexus.social_accounts
+          where project_id=$1 and channel_id=$2 order by label,id limit 100`,[detail.project_id,detail.channel_id])).rows,
+        publications:(await client.query(`select p.id,p.account_id,p.render_job_id,p.title,p.caption,p.state,
+          p.scheduled_at,p.error_code,p.external_url
+          from nexus.publishing_jobs p join nexus.render_jobs r on r.project_id=p.project_id and r.id=p.render_job_id
+          where p.project_id=$1 and p.channel_id=$2 and r.content_id=$3
+          order by p.scheduled_at desc,p.id desc limit 100`,[detail.project_id,detail.channel_id,id])).rows,
         scripts:(await client.query('select * from nexus.script_versions where content_id=$1 order by version desc limit 50',[id])).rows}
     })
   })
@@ -347,6 +365,24 @@ export function registerContent(app: FastifyInstance,pool: pg.Pool,ownerId: stri
       return updated.rows[0]
     })
   })
+  app.post('/api/v1/content/:id/caption/generate',(request,reply)=>{
+    const {id}=idParam.parse(request.params)
+    const {platform}=z.strictObject({platform:z.enum(['youtube','instagram','facebook'])}).parse(request.body)
+    return http.write(request,reply,`content.caption.generate:${id}`,{platform},async(client,actor)=>{
+      const previous=await content(client,id)
+      await projectForWrite(client,previous.project_id)
+      const current=await content(client,id)
+      const {rows}=await client.query<{script:string;approved_at:string|null;content_revision:number;version:number}>(
+        'select script,approved_at,content_revision,version from nexus.script_versions where content_id=$1 order by version desc limit 1',[id])
+      const latest=rows[0]
+      if(!latest?.approved_at||latest.content_revision!==current.revision||current.plan_state!=='approved'){
+        throw new ApiError(409,'SCRIPT_APPROVAL_REQUIRED','Setujui naskah terbaru sebelum membuat caption.')
+      }
+      const text=`Buat caption Bahasa Indonesia untuk ${platform} dari naskah ini. Jawab hanya dengan teks caption, maksimal 2200 karakter. Hindari klaim yang tidak ada di naskah. Naskah: ${JSON.stringify(latest.script)}`
+      return queueDraft(client,actor,current.project_id,current.channel_id,'gilang','Draft caption',text,
+        {purpose:'caption',contentId:id,revision:current.revision,platform,scriptVersion:latest.version},'Buat draft caption untuk '+platform)
+    })
+  })
   app.post('/api/v1/content/:id/scripts/generate',(request,reply)=>{
     const {id}=idParam.parse(request.params)
     const input=z.strictObject({voice_id:z.string().regex(/^[A-Za-z0-9_-]{1,80}$/)}).parse(request.body)
@@ -366,20 +402,30 @@ export function registerContent(app: FastifyInstance,pool: pg.Pool,ownerId: stri
   })
   app.post('/api/v1/content/:id/scripts',(request,reply)=>{
     const {id}=idParam.parse(request.params)
-    const input=z.union([script,z.strictObject({source_run_id:z.uuid()})]).parse(request.body)
+    const input=z.union([script,z.strictObject({source_run_id:z.uuid(),approve_draft:z.literal(true).optional()})]).parse(request.body)
     return http.write(request,reply,`content.script:${id}`,input,async(client,actor)=>{
       const previous=await content(client,id)
       await projectForWrite(client,previous.project_id)
       const current=await content(client,id)
       let draft
       if('source_run_id' in input){
-        const approved=await client.query<{output:string}>(
-          `select output from nexus.employee_runs where id=$1 and project_id=$2 and owner_id=$3 and status='completed'
-           and input->>'purpose'='script' and input->>'contentId'=$4 and input->>'revision'=$5`,
+        const result=await client.query<{output:string|null;approval_id:string|null;status:string}>(
+          `select r.output,r.status,a.id approval_id from nexus.employee_runs r
+           left join nexus.approval_requests a on a.run_id=r.id and a.state='pending'
+           where r.id=$1 and r.project_id=$2 and r.owner_id=$3
+           and r.input->>'purpose'='script' and r.input->>'contentId'=$4 and r.input->>'revision'=$5`,
           [input.source_run_id,current.project_id,actor,id,String(current.revision)])
-        if(!approved.rows[0]?.output)throw new ApiError(409,'DRAFT_NOT_APPROVED','Setujui draft Fajar untuk revisi ini.')
-        try{draft=script.parse({...JSON.parse(approved.rows[0].output),content_revision:current.revision})}
+        const run=result.rows[0]
+        const pendingApproval=input.approve_draft&&run?.status==='awaiting_approval'?run.approval_id:null
+        if(!run?.output||(run.status!=='completed'&&!pendingApproval)){
+          throw new ApiError(409,'DRAFT_NOT_APPROVED','Setujui draft Fajar untuk revisi ini.')
+        }
+        const existing=await client.query('select * from nexus.script_versions where content_id=$1 and source_run_id=$2',
+          [id,input.source_run_id])
+        if(existing.rows[0])return existing.rows[0]
+        try{draft=script.parse({...JSON.parse(run.output),content_revision:current.revision})}
         catch{throw new ApiError(422,'INVALID_DRAFT','Rapikan naskah dan Scene JSON sebelum menyimpan.')}
+        if(pendingApproval)await decideEmployeeApproval(client,actor,pendingApproval,{decision:'approved',reason:''},request.id)
       }else draft=input
       if(current.revision!==draft.content_revision || current.plan_state!=='approved'){
         throw new ApiError(409,'CONTENT_NOT_READY','Setujui kalender dan gunakan revisi konten terkini.')
@@ -388,9 +434,10 @@ export function registerContent(app: FastifyInstance,pool: pg.Pool,ownerId: stri
         'select coalesce(max(version),0)+1 version from nexus.script_versions where content_id=$1',[id])
       const version=rows[0].version
       const result=await client.query(
-        `insert into nexus.script_versions(project_id,content_id,version,content_revision,script,scene)
-         values($1,$2,$3,$4,$5,$6) returning *`,
-        [current.project_id,id,version,current.revision,draft.script,{...draft.scene,scriptVersion:`content:${id}:v${version}`}])
+        `insert into nexus.script_versions(project_id,content_id,version,content_revision,script,scene,source_run_id)
+         values($1,$2,$3,$4,$5,$6,$7) returning *`,
+        [current.project_id,id,version,current.revision,draft.script,{...draft.scene,scriptVersion:`content:${id}:v${version}`},
+          'source_run_id' in input?input.source_run_id:null])
       await audit(client,actor,current.project_id,'content.script_updated',id,request.id)
       return result.rows[0]
     })

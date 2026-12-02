@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import type pg from 'pg'
 import { z } from 'zod'
 import { getActor } from './auth.js'
-import { ApiError } from './database.js'
+import { ApiError, transaction } from './database.js'
 import { GoogleDrive } from './google-drive.js'
 import { GoogleOAuth, type DriveSettings } from './google-oauth.js'
 import { Storage, uploadQuery } from './storage.js'
@@ -27,6 +27,13 @@ export function registerDrive(app: FastifyInstance, pool: pg.Pool, ownerId: stri
   app.register(async routes => {
     routes.decorateRequest('driveActor', '')
     routes.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_, bytes, done) => done(null, bytes))
+    routes.get('/api/v1/integrations/google-drive', async (request, reply) => {
+      const actor = await getActor(pool, request.headers.authorization, ownerId)
+      reply.header('Cache-Control', 'no-store')
+      const connection = await transaction(pool, client => client.query(
+        'select 1 from nexus.drive_connections where actor_id=$1', [actor]), actor)
+      return envelope(request.id, { enabled: Boolean(oauth), connected: Boolean(oauth && connection.rowCount) })
+    })
     routes.post('/api/v1/integrations/google-drive/authorize', {
       config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
     }, async (request, reply) => {

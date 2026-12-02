@@ -1,13 +1,13 @@
 import {useEffect,useState,type FormEvent} from 'react'
 import {api,type Resource} from './api'
 
-const providers={github:'GitHub',elevenlabs:'ElevenLabs',openrouter:'OpenRouter',anthropic:'Claude (Anthropic)'} as const
+const providers={elevenlabs:'ElevenLabs',openrouter:'OpenRouter',anthropic:'Claude (Anthropic)'} as const
 type KeyProvider=keyof typeof providers
 type ProfileData={telegram_id:string;storage_enabled:boolean;openrouter_model:string|null;credentials:{provider:KeyProvider}[]}
 
 export function Profile({token}:{token:string}){
   const [data,setData]=useState<ProfileData>()
-  const [provider,setProvider]=useState<KeyProvider>('github')
+  const [provider,setProvider]=useState<KeyProvider>('openrouter')
   const [key,setKey]=useState('')
   const [model,setModel]=useState<string>()
   const [message,setMessage]=useState('')
@@ -43,6 +43,7 @@ export function Profile({token}:{token:string}){
   }
   return <section className="block"><h2>Profil Owner</h2>
     {data&&<p>ID Telegram · {data.telegram_id}</p>}
+    <DriveConnection token={token}/>
     <h3>Kunci API</h3>
     <ul className="credential-status">{Object.entries(providers).map(([id,label])=><li key={id}>{label}
       <small>{data?.credentials.some(item=>item.provider===id)?'Tersimpan':'Belum tersimpan'}</small></li>)}</ul>
@@ -68,6 +69,38 @@ export function Profile({token}:{token:string}){
     </form>}
     {message&&<p role="status" className="notice">{message}</p>}
   </section>
+}
+
+function DriveConnection({token}:{token:string}){
+  const [status,setStatus]=useState<{enabled:boolean;connected:boolean}>()
+  const [message,setMessage]=useState('')
+  const [url,setUrl]=useState('')
+  const [busy,setBusy]=useState(false)
+  async function refresh(){
+    try{
+      setStatus(await api('/integrations/google-drive',token))
+      setMessage('')
+    }catch(error){setMessage(error instanceof Error?error.message:'Status Drive belum tersedia.')}
+  }
+  useEffect(()=>{void refresh()},[token])
+  async function connect(){
+    setBusy(true);setMessage('');setUrl('')
+    try{
+      const result=await api<{authorization_url:string}>('/integrations/google-drive/authorize',token,{})
+      setUrl(result.authorization_url)
+    }catch(error){setMessage(error instanceof Error?error.message:'Koneksi Drive gagal.')}
+    finally{setBusy(false)}
+  }
+  return <div>
+    <h3>Google Drive</h3>
+    {status&&<p>{!status.enabled?'OAuth Google Drive perlu dikonfigurasi di server.':status.connected?'Akun terhubung.':'Akun belum terhubung.'}</p>}
+    {status?.enabled&&<div className="settings-actions">
+      <button type="button" disabled={busy} onClick={()=>void connect()}>{status.connected?'Hubungkan ulang':'Hubungkan Google Drive'}</button>
+      <button type="button" className="secondary" onClick={()=>void refresh()}>Perbarui status</button>
+    </div>}
+    {url&&<p><a href={url} target="_blank" rel="noreferrer">Lanjutkan persetujuan di Google</a></p>}
+    {message&&<p role="status">{message}</p>}
+  </div>
 }
 
 type Worker={id:string;name:string;assigned:boolean}

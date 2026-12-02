@@ -69,3 +69,15 @@ Jalankan migrasi sebelum memakai kalender. Di **Pekerjaan**, pilih channel dan m
 Impor `n8n/workflows/WF-003-weekly-calendar.json` dalam keadaan nonaktif. Workflow mengantrekan usulan Sasa setiap Jumat pukul 17.00 WIB untuk minggu berikutnya. Siapkan `N8N_CALENDAR_TOKEN` acak (minimal 32 karakter), `N8N_CALENDAR_PROJECT_ID`, dan `N8N_CALENDAR_CHANNEL_ID` di backend. Owner perlu pernah login dan Sasa harus aktif pada project tujuan.
 
 Di n8n, isi variabel `NEXUS_URL` dengan origin backend tanpa slash terakhir, atau isi URL node HTTP secara langsung. Pilih credential Header Auth bernama `Authorization` dengan nilai `Bearer <N8N_CALENDAR_TOKEN>`. Jalankan manual untuk memeriksa hasil `queued`, kemudian aktifkan workflow. AI worker harus berjalan untuk membuat usulan. Usulan diperiksa di **Pekerjaan** untuk minggu yang dimulai Senin berikutnya. Pengulangan untuk minggu yang sama tidak membuat job ganda. Workflow tidak melakukan approval, rendering, atau publikasi.
+
+### Produksi konten di Mini App
+
+Terapkan migrasi 016 sebelum menjalankan versi ini. Di **Profil → Google Drive**, hubungkan akun Google menggunakan OAuth. Server API dan worker yang menggunakan Drive membutuhkan `DRIVE_CLIENT_ID`, `DRIVE_CLIENT_SECRET`, `DRIVE_REDIRECT_URI`, dan `DRIVE_ENCRYPTION_KEY`. Daftarkan URL callback `/api/v1/integrations/google-drive/callback` pada OAuth client Google Cloud dan aktifkan Google Drive API. Di **Skill**, gunakan tautan Markdown GitHub publik.
+
+1. Di **Pekerjaan**, pilih channel. Minta usulan Sasa atau isi jadwal tujuh hari secara manual, lalu setujui kalender.
+2. Pilih **Buka produksi** pada konten. Masukkan ID suara ElevenLabs dan minta draft Fajar atau tulis naskah manual. Tinjau storyboard dan setujui versi naskah.
+3. Pilih **Buat video**. Jalankan render worker dengan akses Drive dan ElevenLabs. Buka artefak di Drive setelah render selesai, tinjau visual, suara, dan subtitle, lalu simpan keputusan QC kreatif.
+4. Pilih akun YouTube, Instagram Reels, atau Facebook Reels (Page). Tulis caption manual atau minta draft Gilang. Isi waktu publikasi dengan offset eksplisit, contohnya `2026-12-07T17:00:00+07:00`.
+5. Simpan draft publikasi untuk video yang lulus QC. Owner meninjau akun, jadwal, judul, dan caption sebelum menyetujui. Publishing worker membutuhkan otorisasi platform dan `PUBLISHING_ENABLED=true` untuk mengirim ke akun tujuan.
+
+Lihat [konfigurasi OAuth dan akun publikasi](docs/PHASE_7_11.md) dan [konfigurasi Drive](docs/PHASE_2.md). Persetujuan dan pembuatan draft dapat dilakukan dengan akun uji. Jangan aktifkan publishing worker pada akun produksi sebelum menguji otorisasi akun tujuan.

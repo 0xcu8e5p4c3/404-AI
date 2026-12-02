@@ -88,6 +88,6 @@ export class AnthropicProvider implements DraftProvider {
 }
 
 export function routeProvider(role: string, provider?: DraftProvider) {
-  const eligible = ['Manager','Content Planner','Scriptwriter'].includes(role)
+  const eligible = ['Manager','Content Planner','Scriptwriter','Publisher'].includes(role)
   return eligible ? provider : undefined
 }

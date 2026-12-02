@@ -19,10 +19,9 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   const ownerId=String(BigInt(Date.now())*1000n+BigInt(process.pid%1000))
   const calendarAutomation={token:'fixture_calendar_token_32_chars_safe',projectId:'',channelId:''}
   const profileKey='1'.repeat(64)
-  const githubKey='fixture-github-key'
   const app=buildApp(pool,{botToken,ownerId,profileKey,calendarAutomation,githubFetch:async(url,options)=>{
     assert.equal(String(url),'https://api.github.com/repos/owner/repo/contents/SKILL.md?ref=main')
-    assert.equal(new Headers(options?.headers).get('authorization'),'Bearer '+githubKey)
+    assert.equal(new Headers(options?.headers).get('authorization'),null)
     const instructions='Gunakan bahasa Indonesia yang jelas.'
     return Response.json({type:'file',encoding:'base64',size:Buffer.byteLength(instructions),
       content:Buffer.from(instructions).toString('base64')})
@@ -46,9 +45,10 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   Object.assign(calendarAutomation,{projectId:project,channelId:channel})
   const prefix=`/api/v1/projects/${project}`
   const plan={project_id:project,channel_id:channel,start_date:'2026-12-01',
-    items:Array.from({length:7},(_,i)=>({title:`Ide ${i+1}`,brief:`Arahan ${i+1}`}))}
+    items:Array.from({length:7},(_,i)=>({title:`Ide ${i+1}`,brief:`Arahan ${i+1}`,time:'17:30'}))}
   const calendar=await request('/api/v1/content-plans',plan)
   assert.equal(calendar.items.length,7)
+  assert.equal(calendar.items[0].scheduled_time,'17:30:00')
   const content=calendar.items[0].id
   const siblings=calendar.items.slice(1).map((item:{id:string;revision:number})=>[item.id,item.revision])
   const draft={content_revision:1,script:'Halo Nusantara',scene:{schemaVersion:1,scriptVersion:'local',voiceId:'fixture',watermark:'NEXUS',
@@ -93,11 +93,8 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
 
   const {rows}=await pool.query<{id:string}>('select id from nexus.users where telegram_id=$1',[ownerId])
   const actor=rows[0].id
-  await request('/api/v1/profile/credentials/github',{action:'save',api_key:githubKey},200)
+  await request('/api/v1/profile/credentials/github',{action:'save',api_key:'fixture-github-key'},400)
   const profile=await request('/api/v1/profile')
-  assert.equal(profile.credentials[0].provider,'github')
-  assert(!JSON.stringify(profile).includes(githubKey))
-  assert.equal(await readProfileSecret(pool,actor,'github',profileKey),githubKey)
   await request('/api/v1/skills/github-preview',{link:'https://example.org/owner/repo/blob/main/SKILL.md'},400)
   const importedSkill=await request('/api/v1/skills/github-preview',{
     link:'https://github.com/owner/repo/blob/main/SKILL.md',
@@ -116,8 +113,6 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   await request(modelPath,{model:null},200)
   assert.equal((await request('/api/v1/profile')).openrouter_model,null)
   assert.equal(await readProfileSecret(pool,actor,'openrouter',profileKey),openrouterKey)
-  await request('/api/v1/profile/credentials/github',{action:'remove'},200)
-  assert.equal(await readProfileSecret(pool,actor,'github',profileKey),undefined)
   async function officeWorker(slug:string){
     const snapshot=await request(prefix+'/office')
     return snapshot.employees.find((employee:{slug:string})=>employee.slug===slug)
@@ -194,8 +189,11 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   const scriptDraft=await request(nextContent+'/scripts/generate',{voice_id:'fixture'})
   assert.equal(await draftWorker.processOne(localSignal),true)
   const scriptReview=await request('/api/v1/employee-runs/'+scriptDraft.id)
-  await request('/api/v1/approvals/'+scriptReview.approval.id+'/decision',{decision:'approved'})
-  assert.equal((await request(nextContent+'/scripts',{source_run_id:scriptDraft.id})).script,'Draft Fajar')
+  await request(nextContent+'/scripts',{source_run_id:scriptDraft.id},409)
+  assert.ok(scriptReview.approval.id)
+  const sourcedScript=await request(nextContent+'/scripts',{source_run_id:scriptDraft.id,approve_draft:true})
+  assert.equal(sourcedScript.script,'Draft Fajar')
+  assert.equal((await request(nextContent+'/scripts',{source_run_id:scriptDraft.id})).version,sourcedScript.version)
   const start='2026-12-20'
   const scope={project_id:project,channel_id:channel,start_date:start}
   const seven=Array.from({length:7},(_,i)=>({date:`2026-12-${20+i}`,time:'09:30',title:`Topik jadwal ${i+1}`,brief:'Ringkasan'}))
@@ -302,6 +300,29 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   const weekly=await workflow()
   assert.equal(weekly.statusCode,200,weekly.body)
   assert.equal((await workflow()).json().data.id,weekly.json().data.id)
+  const gilang=roster.find((employee:{slug:string})=>employee.slug==='gilang')
+  assert.equal(gilang.enabled,true)
+  await request('/api/v1/employees/'+gilang.id+'/assignment',{project_id:project,enabled:true})
+  const caption=await request(contentPath+'/caption/generate',{platform:'facebook'})
+  const captionWorker=new EmployeeEngine(pool,actor,{daily:30,monthly:30},{
+    name:'openrouter',model:'fixture',draft:async input=>{
+      assert.equal(input.employee.name,'Gilang')
+      assert.match(input.text,/Halo Nusantara/)
+      return {text:'Caption uji untuk Facebook Reels',inputTokens:10,outputTokens:9}
+    },
+  })
+  for(let attempt=0;attempt<20;attempt++){
+    const result=await request('/api/v1/employee-runs/'+caption.id)
+    if(result.status==='awaiting_approval')break
+    assert.equal(await captionWorker.processOne(signal),true)
+  }
+  const production=await request(contentPath+'/versions')
+  const captionDraft=production.drafts.find((entry:{id:string})=>entry.id===caption.id)
+  assert.equal(captionDraft.output,'Caption uji untuk Facebook Reels')
+  assert.equal(captionDraft.script_version,next.version)
+  assert.equal(captionDraft.platform,'facebook')
+  assert.equal(production.renders.find((entry:{id:string})=>entry.id===verifiedRender.id).passed,true)
+
 })
 
 test('Meta Reels adapters prepare, upload, publish once, and verify ownership',async()=>{

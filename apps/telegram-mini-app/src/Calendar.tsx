@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react'
 import {api} from './api'
+import ContentProduction from './ContentProduction'
 
 export type ScheduleItem={id:string;title:string;brief:string;scheduled_date:string;scheduled_time:string|null;timezone:string;plan_id:string;plan_state:string}
 export type RevisionTarget={id:string;title:string;kind:'item'|'proposal'}
@@ -14,7 +15,7 @@ export default function Calendar({token,project,channel,channelName,timezone,onR
   token:string;project:string;channel:string;channelName:string;timezone:string;onRevise:(item:RevisionTarget)=>void
 }){
   const [start,setStart]=useState(()=>{
-    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta'}).format(new Date())
+    const today=new Intl.DateTimeFormat('sv-SE',{timeZone:timezone}).format(new Date())
     const monday=new Date(today+'T12:00:00Z')
     monday.setUTCDate(monday.getUTCDate()-(monday.getUTCDay()+6)%7)
     return monday.toISOString().slice(0,10)
@@ -22,6 +23,8 @@ export default function Calendar({token,project,channel,channelName,timezone,onR
   const [items,setItems]=useState<ScheduleItem[]>([])
   const [proposals,setProposals]=useState<Proposal[]>([])
   const [reload,setReload]=useState(0)
+  const [production,setProduction]=useState<ScheduleItem>()
+  const [manual,setManual]=useState(false)
   const [busy,setBusy]=useState(false)
   const [message,setMessage]=useState('')
   const [loaded,setLoaded]=useState(false)
@@ -67,15 +70,17 @@ export default function Calendar({token,project,channel,channelName,timezone,onR
   const changeWeek=(days:number)=>{
     const next=new Date(start+'T12:00:00Z')
     next.setUTCDate(next.getUTCDate()+days)
-    setStart(next.toISOString().slice(0,10));setMessage('')
+    setStart(next.toISOString().slice(0,10));setMessage('');setManual(false)
   }
+  if(production)return <ContentProduction token={token} project={project} channel={channel}
+    item={production} onClose={()=>setProduction(undefined)}/>
   return <section className="calendar-view">
     <header className="calendar-toolbar">
       <div><h2>Kalender konten</h2><small>{channelName} · {timezone}</small></div>
       <div className="week-controls">
         <button className="secondary" aria-label="Minggu sebelumnya" onClick={()=>changeWeek(-7)}>‹</button>
         <label><span className="sr-only">Mulai minggu</span><input type="date" value={start} onChange={event=>{
-          if(event.target.value){setStart(event.target.value);setMessage('')}
+          if(event.target.value){setStart(event.target.value);setMessage('');setManual(false)}
         }}/></label>
         <button className="secondary" aria-label="Minggu berikutnya" onClick={()=>changeWeek(7)}>›</button>
       </div>
@@ -85,6 +90,28 @@ export default function Calendar({token,project,channel,channelName,timezone,onR
     {loaded&&!items.length&&!proposals.length&&<div className="calendar-empty">
       <p>Belum ada rencana untuk minggu ini.</p>
       <button disabled={busy} onClick={()=>void generate()}>Minta jadwal ke Sasa</button>
+    </div>}
+    {loaded&&!items.length&&<div>
+      <button type="button" className="secondary" onClick={()=>setManual(value=>!value)}>{manual?'Tutup jadwal manual':'Isi jadwal manual'}</button>
+      {manual&&<form key={start} onSubmit={event=>{
+        event.preventDefault()
+        const fields=new FormData(event.currentTarget)
+        const entries=Array.from({length:7},(_,index)=>({
+          title:fields.get('title-'+index),brief:fields.get('brief-'+index),time:fields.get('time-'+index),
+        }))
+        void action('/content-plans',{project_id:project,channel_id:channel,start_date:start,items:entries})
+      }}>
+        {Array.from({length:7},(_,index)=>{
+          const date=new Date(start+'T12:00:00Z')
+          date.setUTCDate(date.getUTCDate()+index)
+          return <fieldset key={index}><legend>{dateLabel(date.toISOString().slice(0,10))}</legend>
+            <label>Judul<input name={'title-'+index} required maxLength={120}/></label>
+            <label>Brief<textarea name={'brief-'+index} required maxLength={2000}/></label>
+            <label>Jam lokal<input name={'time-'+index} type="time" required/></label>
+          </fieldset>
+        })}
+        <button disabled={busy}>Simpan rencana manual</button>
+      </form>}
     </div>}
     {proposals.map(proposal=><section className="schedule-proposal" key={proposal.id}>
       <header><strong>{proposal.content_id?'Usulan revisi Sasa':'Rencana dari Sasa'}</strong>
@@ -108,7 +135,10 @@ export default function Calendar({token,project,channel,channelName,timezone,onR
         <div><h3>{item.title}</h3><p>{item.brief}</p></div>
         {item.plan_state==='draft'?<button className="secondary" disabled={busy}
           onClick={()=>void action(`/content-plans/${item.plan_id}/approve`,{})}>Setujui rencana</button>:
-          <button className="secondary" onClick={()=>onRevise({id:item.id,title:item.title,kind:'item'})}>Chat Sasa</button>}
+          <div className="settings-actions">
+            <button className="secondary" onClick={()=>onRevise({id:item.id,title:item.title,kind:'item'})}>Chat Sasa</button>
+            <button onClick={()=>setProduction(item)}>Buka produksi</button>
+          </div>}
       </article>)}
     </div>
   </section>
