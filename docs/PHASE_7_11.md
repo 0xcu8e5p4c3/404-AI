@@ -47,3 +47,13 @@ Belum ada posting nyata. Tes platform memakai fixture HTTP. YouTube dapat membat
 Aplikasi dibangun dan diuji terhadap PostgreSQL lokal. Pengujian meliputi persetujuan draft lewat Telegram fixture, snapshot WebSocket, revisi kalender, penguncian publikasi oleh QC dan persetujuan, serta rekonsiliasi tanpa upload ulang. Uji Chromium headless memeriksa layar mobile, login fixture, pembuatan project/channel, dan canvas Phaser. Backup PostgreSQL dipulihkan ke database terpisah. Adapter Google, Telegram, YouTube, Instagram, dan Facebook menggunakan respons fixture dalam pengujian integrasi. Validasi terhadap layanan live dan deployment permanen menunggu akses Owner.
 
 Build rilis lokal menerapkan 12 migrasi pada database kosong dan menjalankan sembilan pengujian tanpa skip, termasuk render video 30 detik. Baseline uji render dengan fixture di workspace sekitar 69 detik. Audit dependency produksi melaporkan nol advisory pada lockfile yang diuji. Bundle Phaser dimuat terpisah dan berukuran sekitar 332 kB terkompresi.
+
+## Profil, skill GitHub, dan gerakan santai
+
+Pada versi yang memuat migration 013, jalankan migrasi sebelum memperbarui backend dan worker. Buat kunci 32 byte dengan `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` dan simpan ke `PROFILE_ENCRYPTION_KEY` pada backend dan worker. Lindungi dan cadangkan kunci karena kunci diperlukan untuk membuka kembali kredensial yang tersimpan.
+
+Menu utama terdiri dari Kantor, Pekerjaan, Skill, dan Profil. Profil dapat menyimpan atau menghapus kunci GitHub, ElevenLabs, OpenRouter, dan Anthropic yang dienkripsi di database. Kunci yang disimpan di profil digunakan sebelum fallback dari environment. AI worker tetap perlu pilihan provider, model, dan kuota. Render worker tetap perlu kuota karakter voice. Koneksi GitHub untuk mengambil skill independen dari koneksi GitHub Codex.
+
+Pada **Skill**, tempel tautan seperti `https://github.com/owner/repo/blob/main/SKILL.md`. Untuk branch dengan slash, gunakan tautan file dari commit SHA. Periksa pratinjau, lalu simpan dan pilih pekerja yang sudah ditugaskan ke project. File dibatasi 5.000 karakter. Token GitHub dengan akses baca isi repo diperlukan untuk repo privat. Worker mengirim skill yang ditugaskan sebagai konteks teks saat memproses pekerjaan, termasuk saat memakai Claude lewat OpenRouter atau Anthropic. File referensi dan kode dari repo tidak dijalankan.
+
+Karakter yang sedang siaga atau nonaktif dapat berjalan santai di sekitar meja. Warna dan status aktivitas tetap berasal dari backend. Gerak santai dihentikan saat project dijeda atau reduced motion aktif, dan seluruh animasi berlangsung di browser tanpa panggilan model.

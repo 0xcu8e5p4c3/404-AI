@@ -93,6 +93,8 @@ function character(scene:Scene,desk:Desk,choose:()=>void){
   let state=''
   let path:Point[]=[]
   let identity=''
+  let roamAfter=0
+  let roamIndex=0
   return (employee:Employee|undefined,time:number,delta:number,reduced:boolean)=>{
     const visible=Boolean(employee)
     graphic.setVisible(visible);label.setVisible(visible);target.setVisible(visible)
@@ -113,8 +115,17 @@ function character(scene:Scene,desk:Desk,choose:()=>void){
       else path=sharedRoute.filter((p,i)=>distance(p,i?sharedRoute[i-1]:current)>.03)
       identity=employee.id
       state=status
+      roamAfter=time+4200+desks.indexOf(desk)*430
     }
     if(reduced&&path.length){current=path.at(-1)!;path=[]}
+    if((status==='idle'||status==='offline')&&!reduced&&!path.length&&time>=roamAfter){
+      const seat=point(desk.x+1.2,desk.y+.8)
+      const lane=point(seat.x,desk.y+1.6)
+      const stroll=[lane,point(desk.x+.27,lane.y),point(desk.x+1.75,lane.y),seat]
+      const goal=stroll[roamIndex++%stroll.length]
+      path=distance(current,goal)>.03?[goal]:[]
+      roamAfter=time+3500+(desks.indexOf(desk)%3)*700
+    }
     const next=path[0]
     if(next){
       const gap=distance(current,next)

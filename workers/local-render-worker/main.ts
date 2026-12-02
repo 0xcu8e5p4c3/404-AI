@@ -1,3 +1,4 @@
+import { readProfileSecret } from '../../apps/backend-api/src/profile-secrets.js'
 import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -15,7 +16,8 @@ import { produce } from './produce.js'
 const config = z.object({
   DATABASE_URL: z.url(), TELEGRAM_OWNER_ID: z.string().regex(/^[1-9]\d*$/),
   DRIVE_CLIENT_ID: z.string().min(1), DRIVE_CLIENT_SECRET: z.string().min(1), DRIVE_REDIRECT_URI: z.url(),
-  DRIVE_ENCRYPTION_KEY: z.string().regex(/^[0-9a-f]{64}$/i), ELEVENLABS_API_KEY: z.string().min(1),
+  DRIVE_ENCRYPTION_KEY: z.string().regex(/^[0-9a-f]{64}$/i), ELEVENLABS_API_KEY: z.string().optional(),
+  PROFILE_ENCRYPTION_KEY: z.string().regex(/^(?:[a-f0-9]{64})?$/i).optional(),
   VOICE_MONTHLY_CHARACTER_LIMIT: z.coerce.number().int().nonnegative().default(0),
   ELEVENLABS_MODEL: z.string().default('eleven_flash_v2_5'),
 }).safeParse(process.env)
@@ -72,7 +74,9 @@ async function processJob(job: RenderJob, queue: RenderQueue, actor: string) {
         assets[ref.artifactId] = name
       }
     }
-    const media = await produce({ document,root,assets,elevenKey:env.ELEVENLABS_API_KEY,model:env.ELEVENLABS_MODEL,signal,
+    const elevenKey = await readProfileSecret(pool,actor,'elevenlabs',env.PROFILE_ENCRYPTION_KEY) ?? env.ELEVENLABS_API_KEY
+    if (!elevenKey) throw new Error('VOICE_KEY_REQUIRED')
+    const media = await produce({ document,root,assets,elevenKey,model:env.ELEVENLABS_MODEL,signal,
       notify: value => { progress = value }, authorize: async scene => {
         await queue.heartbeat(job,progress)
         await transaction(pool,async client=>{
@@ -111,7 +115,7 @@ async function processJob(job: RenderJob, queue: RenderQueue, actor: string) {
     console.log('Render verified',job.id)
   } catch (error) {
     const permanent = ['NARRATION_TOO_LONG','QC_FAILED','INVALID_ALIGNMENT','VOICE_REJECTED','OUTPUT_TOO_LARGE',
-      'VOICE_USAGE_LIMIT','ASSET_MISSING','ASSET_CHECKSUM_FAILED','DRIVE_NOT_CONNECTED','DRIVE_REAUTHORIZE']
+      'VOICE_USAGE_LIMIT','VOICE_KEY_REQUIRED','ASSET_MISSING','ASSET_CHECKSUM_FAILED','DRIVE_NOT_CONNECTED','DRIVE_REAUTHORIZE']
     const raw = error instanceof ApiError ? error.code : error instanceof Error ? error.message : ''
     const code = permanent.includes(raw) ? raw : 'RENDER_UNAVAILABLE'
     await queue.settle(job,{errorCode:code,retry:!permanent.includes(code)}).catch(() => {})

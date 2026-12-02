@@ -2,10 +2,13 @@ import {useEffect,useState,type FormEvent,type ReactNode} from 'react'
 import {createRoot} from 'react-dom/client'
 import {api,type Resource,type Snapshot} from './api'
 import OfficeMap from './OfficeMap'
+import { Profile, Skills } from './Profile'
 import './style.css'
 
-const nav=['Kantor','Kalender','Produksi','Tim','Aset','Publikasi','Laporan','Pengaturan'] as const
-type Panel=typeof nav[number]
+const workPanels=['Kalender','Produksi','Tim','Aset','Publikasi','Laporan'] as const
+type Panel = 'Kantor' | 'Skill' | 'Profil' | typeof workPanels[number]
+const nav=[{label:'Kantor',panel:'Kantor',icon:'◫'},{label:'Pekerjaan',panel:'Kalender',icon:'◷'},
+  {label:'Skill',panel:'Skill',icon:'◇'},{label:'Profil',panel:'Profil',icon:'⚙'}] as const
 const statusLabel:Record<string,string>={idle:'Siap',working:'Bekerja',rendering:'Merender',thinking:'Dalam antrean',waiting_approval:'Menunggu review',offline:'Nonaktif'}
 const date=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Jakarta'}).format(new Date())
 type FormValues=Record<string,string>
@@ -130,8 +133,10 @@ function App(){
 
   return <div className="shell">
     <aside><div className="brand"><span className="mark">N</span><div>NEXUS <small>AI OFFICE</small></div></div>
-      {token&&<nav aria-label="Navigasi">{nav.map((item,i)=><button key={item} className={panel===item?'chosen':''} onClick={()=>{setPanel(item);setResult(null);setError('')}}>
-        <span aria-hidden="true">{['◫','◷','▷','◉','◇','↗','▥','⚙'][i]}</span>{item}</button>)}</nav>}
+      {token&&<nav aria-label="Navigasi">{nav.map(item=><button key={item.label}
+        className={(panel===item.panel||(item.label==='Pekerjaan'&&workPanels.some(tab=>tab===panel)))?'chosen':''}
+        onClick={()=>{setPanel(item.panel);setResult(null);setError('')}}>
+        <span aria-hidden="true">{item.icon}</span>{item.label}</button>)}</nav>}
     </aside>
     <main>
       <header className="top"><div><p>Workspace</p><h1>{token?panel:'NEXUS AI OFFICE'}</h1></div>
@@ -142,6 +147,12 @@ function App(){
       {error&&<p className="error" role="alert">{error}</p>}
       {!token?<section className="welcome"><span className="mark">N</span><h2>Kantor produksi Anda</h2>
         <p>Buka Mini App dari bot Telegram NEXUS untuk masuk sebagai Owner.</p></section>:<>
+        {panel==='Profil'&&<Profile token={token}/>}
+        {panel==='Skill'&&project&&<Skills key={project} token={token} project={project}/>}
+        {project&&workPanels.some(item=>item===panel)&&<label className="selector panel-choice">Bagian pekerjaan
+          <select value={panel} onChange={event=>{setPanel(event.target.value as Panel);setResult(null);setError('')}}>
+            {workPanels.map(item=><option key={item}>{item}</option>)}
+          </select></label>}
         {!project&&<Block title="Buat project"><Form label="Buat project" send={async values=>{await api('/projects',token,values);refresh()}}>
           <Field name="name" label="Nama project"/></Form></Block>}
         {project&&<>
@@ -212,12 +223,11 @@ function App(){
             style:values.style,context:values.context,tags:values.tags.split(',').map(s=>s.trim()).filter(Boolean)})}>
             <label>Kategori<select name="category">{['BACKGROUNDS','CHARACTERS','PROPS','ILLUSTRATIONS'].map(item=><option key={item}>{item}</option>)}</select></label>
             <Field name="style" label="Gaya"/><Field name="context" label="Konteks"/><Field name="tags" label="Tag dipisahkan koma"/></Form></Block>}
-          {panel==='Tim'&&<><Block title="Pekerja dan skill">
+          {panel==='Tim'&&<><Block title="Pekerja">
             <button onClick={()=>void submit(`/employees?project_id=${project}`).catch(problem=>setError(problem.message))}>Lihat daftar pekerja</button>
             <Form label="Aktifkan penugasan" send={values=>submit(`/employees/${values.id}/assignment`,{project_id:project,enabled:true})}>
               <Field name="id" label="ID pekerja" value={worker}/></Form>
-            <Form label="Simpan skill" send={values=>submit('/skills',{project_id:project,name:values.name,instructions:values.instructions})}>
-              <Field name="name" label="Nama skill"/><label>Instruksi<textarea required name="instructions"/></label></Form></Block>
+            </Block>
             <Block title="Percakapan dan persetujuan">
             <Form label="Buat percakapan" send={values=>submit('/conversations',{project_id:project,employee_id:values.id,title:values.title})}>
               <Field name="id" label="ID pekerja" value={worker}/><Field name="title" label="Judul"/></Form>
@@ -256,12 +266,12 @@ function App(){
             {Object.entries({tasks:'Task',renders:'Render lulus QC teknis',publications:'Publikasi terverifikasi',ai_calls:'Panggilan AI',input_tokens:'Token input',
               output_tokens:'Token output',voice_characters:'Karakter voice'}).map(([key,label])=><div key={key}><dt>{label}</dt><dd>{String(projectReport?.[key]??'—')}</dd></div>)}
             </dl><button onClick={()=>void submit(`/projects/${project}/activity`).catch(e=>setError(e.message))}>Lihat audit</button></Block>}
-          {panel==='Pengaturan'&&<><Block title="Kontrol project"><Form label="Simpan kontrol" send={async values=>{await submit(`/projects/${project}/control`,values);refresh()}}>
+          {panel==='Profil'&&<details className="block"><summary>Kontrol project</summary><Form label="Simpan kontrol" send={async values=>{await submit(`/projects/${project}/control`,values);refresh()}}>
             <label>Tindakan<select name="action"><option value="pause">Jeda project</option><option value="resume">Lanjutkan project</option></select></label></Form>
             <Form label="Buat channel" send={async values=>{await submit(`/projects/${project}/channels`,values);refresh()}}><Field name="name" label="Nama channel"/></Form>
             <Form label="Buat project" send={async values=>{await submit('/projects',values);refresh()}}><Field name="name" label="Nama project"/></Form>
             <button className="secondary" onClick={()=>{if(confirm('Jeda semua project aktif?'))void submit('/operations/stop-all',{}).then(refresh).catch(e=>setError(e.message))}}>Jeda semua project</button>
-          </Block></>}
+          </details>}
         </>}
         {result!==null&&<Block title="Hasil permintaan"><pre>{JSON.stringify(result,null,2)}</pre></Block>}
       </>}

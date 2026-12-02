@@ -1,3 +1,4 @@
+import { registerProfile } from './profile-routes.js'
 import { registerOfficeStatic } from './office-static.js'
 import Fastify, { LogController, type FastifyReply, type FastifyRequest } from 'fastify'
 import rateLimit from '@fastify/rate-limit'
@@ -43,7 +44,7 @@ const taskQuery = pagination.extend({ project_id: uuid })
 const actionBody = z.strictObject({ version: z.number().int().min(1) })
 const keyHeader = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/)
 
-type Settings = { botToken: string; ownerId: string; logger?: boolean; drive?: DriveSettings; driveFetch?: typeof fetch; telegram?: TelegramSettings; workflowToken?: string }
+type Settings = { botToken: string; ownerId: string; logger?: boolean; drive?: DriveSettings; driveFetch?: typeof fetch; telegram?: TelegramSettings; workflowToken?: string; profileKey?: string; githubFetch?: typeof fetch }
 type Work = (client: pg.PoolClient, actor: string) => Promise<unknown>
 
 function output(request: FastifyRequest, data: unknown, error: unknown = null) {
@@ -228,5 +229,6 @@ export function buildApp(pool: pg.Pool, settings: Settings) {
   app.register(websocket,{options:{maxPayload:1024}})
   app.register(async office=>registerOffice(office,pool,settings.ownerId,settings.telegram))
   registerEmployees(app, pool, settings.ownerId)
+  registerProfile(app,pool,settings.ownerId,settings.profileKey,settings.githubFetch)
   return app
 }

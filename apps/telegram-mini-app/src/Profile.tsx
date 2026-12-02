@@ -1,0 +1,107 @@
+import {useEffect,useState,type FormEvent} from 'react'
+import {api,type Resource} from './api'
+
+const providers={github:'GitHub',elevenlabs:'ElevenLabs',openrouter:'OpenRouter',anthropic:'Claude (Anthropic)'} as const
+type KeyProvider=keyof typeof providers
+type ProfileData={telegram_id:string;storage_enabled:boolean;credentials:{provider:KeyProvider}[]}
+
+export function Profile({token}:{token:string}){
+  const [data,setData]=useState<ProfileData>()
+  const [provider,setProvider]=useState<KeyProvider>('github')
+  const [key,setKey]=useState('')
+  const [message,setMessage]=useState('')
+  const [busy,setBusy]=useState(false)
+  const refresh=()=>api<ProfileData>('/profile',token).then(setData)
+  useEffect(()=>{
+    let active=true
+    void api<ProfileData>('/profile',token).then(value=>{if(active)setData(value)})
+      .catch(error=>{if(active)setMessage(error.message)})
+    return()=>{active=false}
+  },[token])
+  async function change(action:'save'|'remove'){
+    setBusy(true);setMessage('')
+    try{
+      await api('/profile/credentials/'+provider,token,action==='save'?{action,api_key:key}:{action})
+      setKey('')
+      await refresh()
+      setMessage(action==='save'?'Kunci tersimpan.':'Kunci dihapus dari profil.')
+    }catch(error){setMessage(error instanceof Error?error.message:'Permintaan gagal.')}
+    finally{setBusy(false)}
+  }
+  return <section className="block"><h2>Profil Owner</h2>
+    {data&&<p>ID Telegram · {data.telegram_id}</p>}
+    <h3>Kunci API</h3>
+    <ul className="credential-status">{Object.entries(providers).map(([id,label])=><li key={id}>{label}
+      <small>{data?.credentials.some(item=>item.provider===id)?'Tersimpan':'Belum tersimpan'}</small></li>)}</ul>
+    {data&&!data.storage_enabled&&<p>Aktifkan penyimpanan kunci dengan mengisi PROFILE_ENCRYPTION_KEY di backend.</p>}
+    <form onSubmit={event=>{event.preventDefault();void change('save')}}>
+      <label>Layanan<select value={provider} onChange={event=>{setProvider(event.target.value as KeyProvider);setKey('')}}>
+        {Object.entries(providers).map(([id,label])=><option key={id} value={id}>{label}</option>)}
+      </select></label>
+      <label>API key<input type="password" autoComplete="off" required minLength={8} maxLength={2048}
+        value={key} onChange={event=>setKey(event.target.value)}/></label>
+      <div className="settings-actions">
+        <button disabled={busy||!data?.storage_enabled}>Simpan kunci</button>
+        {data?.credentials.some(item=>item.provider===provider)&&<button type="button" className="secondary" disabled={busy}
+          onClick={()=>void change('remove')}>Hapus kunci tersimpan</button>}
+      </div>
+    </form>
+    {message&&<p role="status" className="notice">{message}</p>}
+  </section>
+}
+
+type Worker={id:string;name:string;assigned:boolean}
+export function Skills({token,project}:{token:string;project:string}){
+  const [link,setLink]=useState('')
+  const [name,setName]=useState('')
+  const [instructions,setInstructions]=useState('')
+  const [workers,setWorkers]=useState<Worker[]>([])
+  const [worker,setWorker]=useState('')
+  const [saved,setSaved]=useState<{id:string;version:number}|null>(null)
+  const [busy,setBusy]=useState(false)
+  const [message,setMessage]=useState('')
+  useEffect(()=>{
+    let active=true
+    void api<Worker[]>('/employees?project_id='+project,token).then(data=>{if(active)setWorkers(data.filter(item=>item.assigned))})
+      .catch(error=>{if(active)setMessage(error.message)})
+    return()=>{active=false}
+  },[token,project])
+  async function run(action:()=>Promise<void>){
+    setBusy(true);setMessage('')
+    try{await action()}catch(error){setMessage(error instanceof Error?error.message:'Permintaan gagal.')}
+    finally{setBusy(false)}
+  }
+  function preview(event:FormEvent){
+    event.preventDefault()
+    void run(async()=>{
+      const data=await api<{name:string;instructions:string}>('/skills/github-preview',token,{link})
+      setSaved(null);setName(data.name);setInstructions(data.instructions)
+    })
+  }
+  async function save(){
+    const skill=saved??await api<Resource&{version:number}>('/skills',token,{project_id:project,name,instructions})
+    setSaved(skill)
+    if(worker){
+      await api('/employees/'+worker+'/skills',token,{project_id:project,skill_id:skill.id,version:skill.version})
+    }
+    setMessage(worker?'Skill tersimpan dan ditugaskan.':'Skill tersimpan.')
+  }
+  return <section className="block"><h2>Skill</h2>
+    <form onSubmit={preview}>
+      <label>Tautan file Markdown GitHub<input type="url" required value={link} onChange={event=>setLink(event.target.value)}
+        placeholder="https://github.com/owner/repo/blob/main/SKILL.md"/></label>
+      <button disabled={busy}>Ambil dari GitHub</button>
+    </form>
+    <form onSubmit={event=>{event.preventDefault();void run(save)}}>
+      <label>Nama skill<input required maxLength={120} value={name} disabled={!!saved} onChange={event=>setName(event.target.value)}/></label>
+      <label>Instruksi<textarea rows={8} required maxLength={5000} disabled={!!saved}
+        value={instructions} onChange={event=>setInstructions(event.target.value)}/></label>
+      <label>Tugaskan ke pekerja<select value={worker} onChange={event=>setWorker(event.target.value)}>
+        <option value="">Simpan tanpa penugasan</option>
+        {workers.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
+      </select></label>
+      <button disabled={busy||Boolean(saved&&!worker)}>{saved?'Tugaskan skill':worker?'Simpan dan tugaskan':'Simpan skill'}</button>
+    </form>
+    {message&&<p role="status" className="notice">{message}</p>}
+  </section>
+}

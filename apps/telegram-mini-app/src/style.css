@@ -40,3 +40,9 @@ pre{overflow:auto;max-height:390px;white-space:pre-wrap;overflow-wrap:anywhere;b
 .office-live small,.office-live button>span{display:block;overflow-wrap:anywhere;color:#b2c6da;font-size:12px}
 .office-live>small{margin:6px 0}.dot.rendering{background:#67e0e7}
 @media(max-width:850px){.office-layout{grid-template-columns:1fr}.office-live{max-height:190px}}
+
+.settings-actions{display:flex;gap:8px;flex-wrap:wrap}
+.credential-status{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px}
+.credential-status li{padding:8px 10px;border-radius:8px;background:#223149}
+.credential-status small{display:block;color:#b2c6d9}
+details.block>summary{cursor:pointer;font-weight:700;margin-bottom:10px}

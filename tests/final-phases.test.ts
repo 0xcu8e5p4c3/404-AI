@@ -1,3 +1,4 @@
+import {readProfileSecret} from '../apps/backend-api/src/profile-secrets.js'
 import assert from 'node:assert/strict'
 import {createHash,createHmac,randomUUID} from 'node:crypto'
 import {once} from 'node:events'
@@ -15,7 +16,15 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   const botToken='fixture:final-telegram-token'
   const secret='fixture_telegram_webhook_secret'
   const ownerId=String(BigInt(Date.now())*1000n+BigInt(process.pid%1000))
-  const app=buildApp(pool,{botToken,ownerId,workflowToken:'fixture_workflow_token_32_chars_safe',telegram:{secret,miniAppUrl:'https://example.test/office/'}})
+  const profileKey='1'.repeat(64)
+  const githubKey='fixture-github-key'
+  const app=buildApp(pool,{botToken,ownerId,profileKey,githubFetch:async(url,options)=>{
+    assert.equal(String(url),'https://api.github.com/repos/owner/repo/contents/SKILL.md?ref=main')
+    assert.equal(new Headers(options?.headers).get('authorization'),'Bearer '+githubKey)
+    const instructions='Gunakan bahasa Indonesia yang jelas.'
+    return Response.json({type:'file',encoding:'base64',size:Buffer.byteLength(instructions),
+      content:Buffer.from(instructions).toString('base64')})
+  },workflowToken:'fixture_workflow_token_32_chars_safe',telegram:{secret,miniAppUrl:'https://example.test/office/'}})
   t.after(async()=>{await app.close();await pool.end()})
   const data=new URLSearchParams({auth_date:String(Math.floor(Date.now()/1000)),query_id:randomUUID(),user:JSON.stringify({id:Number(ownerId)})})
   data.sort()
@@ -81,6 +90,18 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
 
   const {rows}=await pool.query<{id:string}>('select id from nexus.users where telegram_id=$1',[ownerId])
   const actor=rows[0].id
+  await request('/api/v1/profile/credentials/github',{action:'save',api_key:githubKey},200)
+  const profile=await request('/api/v1/profile')
+  assert.equal(profile.credentials[0].provider,'github')
+  assert(!JSON.stringify(profile).includes(githubKey))
+  assert.equal(await readProfileSecret(pool,actor,'github',profileKey),githubKey)
+  await request('/api/v1/skills/github-preview',{link:'https://example.org/owner/repo/blob/main/SKILL.md'},400)
+  const importedSkill=await request('/api/v1/skills/github-preview',{
+    link:'https://github.com/owner/repo/blob/main/SKILL.md',
+  },200)
+  assert.equal(importedSkill.instructions,'Gunakan bahasa Indonesia yang jelas.')
+  await request('/api/v1/profile/credentials/github',{action:'remove'},200)
+  assert.equal(await readProfileSecret(pool,actor,'github',profileKey),undefined)
   async function officeWorker(slug:string){
     const snapshot=await request(prefix+'/office')
     return snapshot.employees.find((employee:{slug:string})=>employee.slug===slug)
@@ -99,12 +120,16 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
     const employee=roster.find((it:{slug:string})=>it.slug===slug)
     await request(`/api/v1/employees/${employee.id}/assignment`,{project_id:project,enabled:true})
   }
+  const sasa=roster.find((it:{slug:string})=>it.slug==='sasa')
+  const linkedSkill=await request('/api/v1/skills',{project_id:project,...importedSkill})
+  await request('/api/v1/employees/'+sasa.id+'/skills',{project_id:project,skill_id:linkedSkill.id,version:1})
   const nextWeek={project_id:project,channel_id:channel,start_date:'2026-12-08'}
   const weeklyDraft=await request('/api/v1/content-plans/generate',{...nextWeek,brief:'Buat tujuh judul baru'})
   assert.equal((await officeWorker('sasa')).status,'thinking')
   const draftWorker=new EmployeeEngine(pool,actor,{daily:2,monthly:2},{
     name:'fixture',model:'fixture',
     async draft(input){
+      if(input.employee.name==='Sasa')assert.equal(input.skills[0].instructions,importedSkill.instructions)
       if(input.employee.name==='Sasa')return {text:JSON.stringify(
         Array.from({length:7},(_,i)=>({title:`Minggu kedua ${i+1}`,brief:'Draf kedua'}))),inputTokens:30,outputTokens:20}
       return {text:JSON.stringify({script:'Draft Fajar',scene:draft.scene}),inputTokens:30,outputTokens:20}

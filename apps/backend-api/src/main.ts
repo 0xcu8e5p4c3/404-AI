@@ -13,6 +13,7 @@ const settings = z.object({
   N8N_REPORT_TOKEN: optionalEnv(z.string().min(32)),
   TELEGRAM_WEBHOOK_SECRET: optionalEnv(z.string().regex(/^[A-Za-z0-9_-]{16,256}$/)),
   TELEGRAM_MINI_APP_URL: optionalEnv(z.string().refine(value => URL.parse(value)?.protocol === 'https:')),
+  PROFILE_ENCRYPTION_KEY: optionalEnv(z.string().regex(/^[a-f0-9]{64}$/i)),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
 }).safeParse(process.env)
 
@@ -47,7 +48,7 @@ const drive = driveResult?.success ? {
 
 const pool = createPool(config.DATABASE_URL)
 const app = buildApp(pool, {
-  botToken: config.TELEGRAM_BOT_TOKEN, ownerId: config.TELEGRAM_OWNER_ID, logger: true, drive, workflowToken:config.N8N_REPORT_TOKEN,
+  botToken: config.TELEGRAM_BOT_TOKEN, ownerId: config.TELEGRAM_OWNER_ID, logger: true, drive, workflowToken:config.N8N_REPORT_TOKEN, profileKey:config.PROFILE_ENCRYPTION_KEY,
   telegram: config.TELEGRAM_WEBHOOK_SECRET ? {secret:config.TELEGRAM_WEBHOOK_SECRET,miniAppUrl:config.TELEGRAM_MINI_APP_URL} : undefined,
 })
 pool.on('error', error => app.log.error({ code: (error as NodeJS.ErrnoException).code }, 'Database idle connection failed'))
