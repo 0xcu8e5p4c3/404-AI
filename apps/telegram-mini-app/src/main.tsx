@@ -33,8 +33,18 @@ function Block({title,children}:{title:string;children:ReactNode}){
   return <section className="block"><h2>{title}</h2>{children}</section>
 }
 function json(value:string){try{return JSON.parse(value) as unknown}catch{throw new Error('Format JSON tidak valid.')}}
+function Opening(){
+  return <div className="opening" role="status" aria-label="Memuat 404 AI">
+    <div className="opening-mark" aria-hidden="true">
+      <span className="opening-corner"/><strong>404</strong><span className="opening-ai">AI</span>
+    </div>
+    <div className="opening-progress" aria-hidden="true"><span/></div>
+  </div>
+}
+
 function App(){
   const [token,setToken]=useState('')
+  const [opening,setOpening]=useState(true)
   const [projects,setProjects]=useState<Resource[]>([])
   const [project,setProject]=useState('')
   const [channels,setChannels]=useState<Resource[]>([])
@@ -88,9 +98,24 @@ function App(){
     const web=window.Telegram?.WebApp
     web?.ready()
     web?.expand()
-    if(!web?.initData)return
-    void api<{access_token:string}>('/auth/telegram',undefined,{init_data:web.initData})
-      .then(data=>setToken(data.access_token)).catch(problem=>setError(problem.message))
+    const controller=new AbortController()
+    let active=true
+    let timer:number|undefined
+    const start=performance.now()
+    const duration=window.matchMedia('(prefers-reduced-motion: reduce)').matches?0:720
+    const finish=()=>{
+      if(active)timer=window.setTimeout(()=>setOpening(false),Math.max(0,duration-(performance.now()-start)))
+    }
+    if(!web?.initData)finish()
+    else void api<{access_token:string}>('/auth/telegram',undefined,{init_data:web.initData},
+      AbortSignal.any([controller.signal,AbortSignal.timeout(20_000)]))
+      .then(data=>{if(active)setToken(data.access_token)})
+      .catch(problem=>{
+        if(active)setError(problem?.name==='TimeoutError'
+          ? 'Koneksi terlalu lama. Buka kembali Mini App untuk mencoba lagi.'
+          : problem instanceof Error?problem.message:'Login Telegram gagal.')
+      }).finally(finish)
+    return()=>{active=false;controller.abort();clearTimeout(timer)}
   },[])
   useEffect(()=>{
     if(!token)return
@@ -162,6 +187,8 @@ function App(){
   const selected=office?.employees.find(item=>item.id===worker)
   const submit=async(path:string,body?:unknown)=>{setResult(await api(path,token,body))}
   const scope={project_id:project,channel_id:channel}
+
+  if(opening)return <Opening/>
 
   return <div className="shell">
     <header className="app-bar">

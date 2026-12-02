@@ -5,8 +5,8 @@ export type Snapshot = {project:{id:string;name:string;paused_at:string|null};em
 declare global {
   interface Window {Telegram?: {WebApp?:{initData:string;ready():void;expand():void}}}
 }
-export async function api<T>(path:string, token?:string, body?:unknown):Promise<T>{
-  const res=await fetch('/api/v1'+path,{method:body===undefined?'GET':'POST',
+export async function api<T>(path:string, token?:string, body?:unknown, signal?:AbortSignal):Promise<T>{
+  const res=await fetch('/api/v1'+path,{signal,method:body===undefined?'GET':'POST',
     headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body===undefined?{}:{
       'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID(),
     })},body:body===undefined?undefined:JSON.stringify(body)})

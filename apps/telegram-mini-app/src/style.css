@@ -141,3 +141,20 @@ form+form{border-color:#363636}progress{accent-color:#ececec}
   .app-bar nav button{padding-inline:6px}.app-bar nav button span{display:none}
   .motion-toggle{padding:5px 6px;font-size:11px}.office-toolbar h2{font-size:13px}
 }
+
+.opening{display:grid;place-content:center;justify-items:center;gap:25px;min-height:100vh;min-height:100dvh;
+  background:#0b0b0c;color:#f4f4f4}
+.opening-mark{position:relative;display:flex;align-items:baseline;gap:.21em;padding:.12em .2em .18em;
+  font:800 clamp(54px,15vw,104px)/1 monospace;letter-spacing:-.13em}
+.opening-mark strong{animation:opening-rise .48s cubic-bezier(.22,.75,.16,1) both}
+.opening-ai{font-size:.31em;letter-spacing:.02em;animation:opening-rise .37s .18s ease-out both}
+.opening-corner{position:absolute;inset:0;border-top:1px solid #777;border-left:1px solid #777;
+  width:.38em;height:.35em;animation:opening-corner .6s ease-out both}
+.opening-progress{position:relative;overflow:hidden;width:82px;height:2px;background:#363636}
+.opening-progress span{display:block;width:38%;height:100%;background:#f4f4f4;animation:opening-scan 1.15s ease-in-out infinite}
+@keyframes opening-rise{from{opacity:0;transform:translateY(.26em)}to{opacity:1;transform:translateY(0)}}
+@keyframes opening-corner{from{opacity:0;transform:translate(8px,8px)}to{opacity:1;transform:translate(0,0)}}
+@keyframes opening-scan{from{transform:translateX(-110%)}to{transform:translateX(275%)}}
+@media(prefers-reduced-motion:reduce){
+  .opening-mark strong,.opening-ai,.opening-corner,.opening-progress span{animation:none}
+}
