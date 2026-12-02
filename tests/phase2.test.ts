@@ -132,6 +132,18 @@ test('Drive OAuth and media routes with real PostgreSQL and a simulated Google A
   assert.equal(saved.json().data.client_id,expectedClient)
   assert(!saved.body.includes(expectedSecret))
   assert.equal((await driveStatus()).connected,false)
+  const {rows:[owner]}=await pool.query<{id:string}>('select id from nexus.users where telegram_id=$1',[ownerId])
+  const holder=await pool.connect()
+  try{
+    await holder.query('begin')
+    await holder.query("select pg_advisory_xact_lock(hashtextextended('drive-client:' || $1,0))",[owner.id])
+    const blocked=await post(clientPath,credentials)
+    assert.equal(blocked.statusCode,503,blocked.body)
+    assert.equal(blocked.json().error.code,'DRIVE_PROFILE_BUSY')
+  }finally{
+    await holder.query('rollback')
+    holder.release()
+  }
   const callbackFor=(authUrl:string)=>`/api/v1/integrations/google-drive/callback?code=fixture&state=${new URL(authUrl).searchParams.get('state')}`
   assert.equal((await app.inject(callbackFor(stale))).json().error.code,'DRIVE_CLIENT_CHANGED')
   const newAuthorization=new URL((await post('/api/v1/integrations/google-drive/authorize')).json().data.authorization_url)

@@ -55,27 +55,35 @@ export class GoogleOAuth {
     await client.query("select pg_advisory_xact_lock(hashtextextended('drive-client:' || $1,0))",[actor])
   }
 
+  private async statusFor(client:pg.PoolClient,actor:string,stored:StoredClient|undefined){
+    const {rowCount}=await client.query(`select 1 from nexus.drive_connections
+      where actor_id=$1 and client_revision is not distinct from $2::uuid`,[actor,stored?.revision??null])
+    const enabled=Boolean(stored||(this.settings.clientId&&this.settings.clientSecret))
+    return {enabled,connected:enabled&&Boolean(rowCount),profile_enabled:true,
+      client_id:stored?.client_id??null,redirect_uri:this.settings.redirectUri}
+  }
+
   status(actor:string){
-    return transaction(this.pool,async client=>{
-      const stored=await this.storedClient(client,actor)
-      const {rowCount}=await client.query(`select 1 from nexus.drive_connections
-        where actor_id=$1 and client_revision is not distinct from $2::uuid`,[actor,stored?.revision??null])
-      const enabled=Boolean(stored||(this.settings.clientId&&this.settings.clientSecret))
-      return {enabled,connected:enabled&&Boolean(rowCount),profile_enabled:true,
-        client_id:stored?.client_id??null,redirect_uri:this.settings.redirectUri}
-    },actor)
+    return transaction(this.pool,async client=>this.statusFor(client,actor,await this.storedClient(client,actor)),actor)
   }
 
   async saveClient(actor:string,clientId:string,clientSecret:string){
-    await transaction(this.pool,async client=>{
+    return transaction(this.pool,async client=>{
+      await client.query("set local lock_timeout='2s'")
       await this.lockClient(client,actor)
       const stored=await this.storedClient(client,actor)
       const aeadActor=`client:${actor}`
-      if(stored?.client_id===clientId&&open(stored.encrypted_secret,this.settings.encryptionKey,aeadActor)===clientSecret)return
+      let sameSecret=false
+      if(stored?.client_id===clientId){
+        try{sameSecret=open(stored.encrypted_secret,this.settings.encryptionKey,aeadActor)===clientSecret}
+        catch{/* The Owner can replace credentials encrypted with an older key. */}
+      }
+      if(sameSecret)return this.statusFor(client,actor,stored)
       const encrypted=seal(clientSecret,this.settings.encryptionKey,aeadActor)
-      await client.query(`insert into nexus.drive_client_credentials(actor_id,client_id,encrypted_secret) values($1,$2,$3)
-        on conflict(actor_id) do update set client_id=excluded.client_id,encrypted_secret=excluded.encrypted_secret,
-        revision=excluded.revision`,[actor,clientId,encrypted])
+      const {rows}=await client.query<StoredClient>(`insert into nexus.drive_client_credentials(actor_id,client_id,encrypted_secret)
+        values($1,$2,$3) on conflict(actor_id) do update set client_id=excluded.client_id,encrypted_secret=excluded.encrypted_secret,
+        revision=excluded.revision returning client_id,encrypted_secret,revision`,[actor,clientId,encrypted])
+      return this.statusFor(client,actor,rows[0])
     },actor)
   }
 

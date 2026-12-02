@@ -24,13 +24,27 @@ export function registerDrive(app: FastifyInstance, pool: pg.Pool, ownerId: stri
     success: true, data, meta: { request_id: id, timestamp: new Date().toISOString() }, error: null,
   })
 
+  async function profileOperation<T>(work:()=>Promise<T>){
+    try{return await work()}
+    catch(error){
+      const {code}=error as {code?:string}
+      if(code==='42P01'||code==='42703'){
+        throw new ApiError(503,'DRIVE_PROFILE_MIGRATION_REQUIRED','Aktifkan migrasi 019 di database server.')
+      }
+      if(code==='55P03'||code==='57014'){
+        throw new ApiError(503,'DRIVE_PROFILE_BUSY','Database sedang sibuk. Coba simpan lagi.')
+      }
+      throw error
+    }
+  }
+
   app.register(async routes => {
     routes.decorateRequest('driveActor', '')
     routes.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_, bytes, done) => done(null, bytes))
     routes.get('/api/v1/integrations/google-drive', async (request, reply) => {
       const actor = await getActor(pool, request.headers.authorization, ownerId)
       reply.header('Cache-Control', 'no-store')
-      return envelope(request.id,oauth?await oauth.status(actor):{
+      return envelope(request.id,oauth?await profileOperation(()=>oauth.status(actor)):{
         enabled:false,connected:false,profile_enabled:false,client_id:null,redirect_uri:null,
       })
     })
@@ -44,8 +58,7 @@ export function registerDrive(app: FastifyInstance, pool: pg.Pool, ownerId: stri
       }).parse(request.body)
       reply.header('Cache-Control','no-store')
       const connection=requireOAuth()
-      await connection.saveClient(actor,input.client_id,input.client_secret)
-      return envelope(request.id,await connection.status(actor))
+      return envelope(request.id,await profileOperation(()=>connection.saveClient(actor,input.client_id,input.client_secret)))
     })
     routes.post('/api/v1/integrations/google-drive/authorize', {
       config: { rateLimit: { max: 10, timeWindow: '1 minute' } },

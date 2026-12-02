@@ -10,7 +10,12 @@ export async function api<T>(path:string, token?:string, body?:unknown, signal?:
     headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body===undefined?{}:{
       'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID(),
     })},body:body===undefined?undefined:JSON.stringify(body)})
-  const payload=await res.json()
+  let payload
+  try{payload=await res.json()}
+  catch{
+    signal?.throwIfAborted()
+    throw new Error(res.ok?'Respons server tidak valid.':`Server mengembalikan HTTP ${res.status}.`)
+  }
   if(!res.ok)throw new Error(payload.error?.message??'Permintaan gagal.')
   return payload.data
 }
