@@ -1,7 +1,7 @@
-import { readProfileSecret } from '../../apps/backend-api/src/profile-secrets.js'
+import { readOpenRouterModel, readProfileSecret } from '../../apps/backend-api/src/profile-secrets.js'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
-import { assertScopedRole, createPool } from '../../apps/backend-api/src/database.js'
+import { assertScopedRole, createPool, transaction } from '../../apps/backend-api/src/database.js'
 import { EmployeeEngine } from './engine.js'
 import { AnthropicProvider, OpenRouterProvider } from './provider.js'
 
@@ -19,7 +19,7 @@ const config = z.object({
   const selected = env.AI_PROVIDER === 'openrouter' ? 'OPENROUTER' : 'ANTHROPIC'
   const key = env[`${selected}_API_KEY`]
   const model = env[`${selected}_MODEL`]
-  if ((key && !model) || (model && !key && !env.PROFILE_ENCRYPTION_KEY)) {
+  if ((env.AI_PROVIDER === 'anthropic' && key && !model) || (model && !key && !env.PROFILE_ENCRYPTION_KEY)) {
     ctx.addIssue({ code: 'custom', path: [key ? `${selected}_MODEL` : `${selected}_API_KEY`],
       message: 'Isi API key dan model untuk provider yang dipilih.' })
   }
@@ -39,10 +39,13 @@ try {
   const { rows } = await pool.query<{id:string}>('select id from nexus.users where telegram_id=$1',[env.TELEGRAM_OWNER_ID])
   if (!rows[0]) throw new Error('Owner belum login.')
   const actor = rows[0].id
-  const model = env.AI_PROVIDER === 'anthropic' ? env.ANTHROPIC_MODEL : env.OPENROUTER_MODEL
+  const defaultModel = env.AI_PROVIDER === 'anthropic' ? env.ANTHROPIC_MODEL : env.OPENROUTER_MODEL
   const fallback = env.AI_PROVIDER === 'anthropic' ? env.ANTHROPIC_API_KEY : env.OPENROUTER_API_KEY
   while (!stop.signal.aborted) {
     try {
+      const model = env.AI_PROVIDER === 'openrouter'
+        ? (await transaction(pool,client=>readOpenRouterModel(client,actor),actor)) ?? defaultModel
+        : defaultModel
       const key = model ? await readProfileSecret(pool,actor,env.AI_PROVIDER,env.PROFILE_ENCRYPTION_KEY) ?? fallback : undefined
       const draft = key && model ? (env.AI_PROVIDER === 'anthropic'
         ? new AnthropicProvider(model,key) : new OpenRouterProvider(model,key)) : undefined

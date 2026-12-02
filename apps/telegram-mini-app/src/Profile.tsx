@@ -3,12 +3,13 @@ import {api,type Resource} from './api'
 
 const providers={github:'GitHub',elevenlabs:'ElevenLabs',openrouter:'OpenRouter',anthropic:'Claude (Anthropic)'} as const
 type KeyProvider=keyof typeof providers
-type ProfileData={telegram_id:string;storage_enabled:boolean;credentials:{provider:KeyProvider}[]}
+type ProfileData={telegram_id:string;storage_enabled:boolean;openrouter_model:string|null;credentials:{provider:KeyProvider}[]}
 
 export function Profile({token}:{token:string}){
   const [data,setData]=useState<ProfileData>()
   const [provider,setProvider]=useState<KeyProvider>('github')
   const [key,setKey]=useState('')
+  const [model,setModel]=useState<string>()
   const [message,setMessage]=useState('')
   const [busy,setBusy]=useState(false)
   const refresh=()=>api<ProfileData>('/profile',token).then(setData)
@@ -28,6 +29,18 @@ export function Profile({token}:{token:string}){
     }catch(error){setMessage(error instanceof Error?error.message:'Permintaan gagal.')}
     finally{setBusy(false)}
   }
+  async function saveModel(event:FormEvent){
+    event.preventDefault()
+    setBusy(true);setMessage('')
+    try{
+      const value=(model??data?.openrouter_model??'').trim()
+      const saved=await api<{model:string|null}>('/profile/openrouter-model',token,{model:value||null})
+      setData(previous=>previous&&({...previous,openrouter_model:saved.model}))
+      setModel(undefined)
+      setMessage(saved.model?'Model OpenRouter tersimpan.':'Model OpenRouter kembali ke konfigurasi server.')
+    }catch(error){setMessage(error instanceof Error?error.message:'Model gagal disimpan.')}
+    finally{setBusy(false)}
+  }
   return <section className="block"><h2>Profil Owner</h2>
     {data&&<p>ID Telegram · {data.telegram_id}</p>}
     <h3>Kunci API</h3>
@@ -35,7 +48,7 @@ export function Profile({token}:{token:string}){
       <small>{data?.credentials.some(item=>item.provider===id)?'Tersimpan':'Belum tersimpan'}</small></li>)}</ul>
     {data&&!data.storage_enabled&&<p>Aktifkan penyimpanan kunci dengan mengisi PROFILE_ENCRYPTION_KEY di backend.</p>}
     <form onSubmit={event=>{event.preventDefault();void change('save')}}>
-      <label>Layanan<select value={provider} onChange={event=>{setProvider(event.target.value as KeyProvider);setKey('')}}>
+      <label>Layanan<select disabled={busy} value={provider} onChange={event=>{setProvider(event.target.value as KeyProvider);setKey('')}}>
         {Object.entries(providers).map(([id,label])=><option key={id} value={id}>{label}</option>)}
       </select></label>
       <label>API key<input type="password" autoComplete="off" required minLength={8} maxLength={2048}
@@ -46,6 +59,13 @@ export function Profile({token}:{token:string}){
           onClick={()=>void change('remove')}>Hapus kunci tersimpan</button>}
       </div>
     </form>
+    {provider==='openrouter'&&<form onSubmit={saveModel}>
+      <label>Model OpenRouter<input autoComplete="off" spellCheck={false} maxLength={200}
+        placeholder="openrouter/auto" value={model??data?.openrouter_model??''}
+        onChange={event=>setModel(event.target.value)} disabled={busy||!data}/></label>
+      <p>Kosongkan kolom untuk memakai model dari konfigurasi server.</p>
+      <button disabled={busy||!data||model===undefined}>Simpan model</button>
+    </form>}
     {message&&<p role="status" className="notice">{message}</p>}
   </section>
 }

@@ -103,6 +103,19 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
     link:'https://github.com/owner/repo/blob/main/SKILL.md',
   },200)
   assert.equal(importedSkill.instructions,'Gunakan bahasa Indonesia yang jelas.')
+  assert.equal(profile.openrouter_model,null)
+  const openrouterKey='fixture-openrouter-key'
+  await request('/api/v1/profile/credentials/openrouter',{action:'save',api_key:openrouterKey},200)
+  const modelPath='/api/v1/profile/openrouter-model'
+  await request(modelPath,{model:'openrouter/auto'},200)
+  await request(modelPath,{model:'invalid model'},400)
+  assert.equal((await request('/api/v1/profile')).openrouter_model,'openrouter/auto')
+  assert.equal(await readProfileSecret(pool,actor,'openrouter',profileKey),openrouterKey)
+  await request(modelPath,{model:'google/gemma-3-27b-it:free'},200)
+  assert.equal((await request('/api/v1/profile')).openrouter_model,'google/gemma-3-27b-it:free')
+  await request(modelPath,{model:null},200)
+  assert.equal((await request('/api/v1/profile')).openrouter_model,null)
+  assert.equal(await readProfileSecret(pool,actor,'openrouter',profileKey),openrouterKey)
   await request('/api/v1/profile/credentials/github',{action:'remove'},200)
   assert.equal(await readProfileSecret(pool,actor,'github',profileKey),undefined)
   async function officeWorker(slug:string){

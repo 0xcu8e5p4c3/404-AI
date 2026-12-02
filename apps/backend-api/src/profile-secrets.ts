@@ -27,3 +27,9 @@ export async function readProfileSecret(pool:pg.Pool,actor:string,provider:Provi
   decipher.setAuthTag(bytes.subarray(12,28))
   return Buffer.concat([decipher.update(bytes.subarray(28)),decipher.final()]).toString('utf8')
 }
+
+export async function readOpenRouterModel(client:pg.PoolClient,actor:string){
+  const {rows}=await client.query<{model:string}>(
+    'select model from nexus.profile_openrouter_settings where user_id=$1',[actor])
+  return rows[0]?.model
+}

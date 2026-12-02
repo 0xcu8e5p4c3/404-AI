@@ -56,7 +56,7 @@ Tanpa `TEST_DATABASE_URL`, suite Telegram berjalan dan suite PostgreSQL dilewati
 
 ## Percakapan OpenRouter
 
-Buka **Chat** dari Mini App, pilih project, dan aktifkan pekerja yang ingin diajak bicara. Isi `AI_PROVIDER=openrouter`, `OPENROUTER_MODEL`, serta batas panggilan harian dan bulanan yang lebih besar dari 0. Simpan key OpenRouter di Profil atau isi `OPENROUTER_API_KEY` di lingkungan worker. Jalankan `npm run worker:ai`. Percakapan hanya menghasilkan jawaban teks. `npm run worker:render` tidak diperlukan untuk menguji Chat.
+Buka **Chat** dari Mini App, pilih project, dan aktifkan pekerja yang ingin diajak bicara. Isi `AI_PROVIDER=openrouter` dan batas panggilan harian serta bulanan yang lebih besar dari 0. Setelah migrasi 015, pilih OpenRouter di Profil dan simpan ID model, misalnya `openrouter/auto`. Model Profil dipakai pada pekerjaan berikutnya dan dapat diubah tanpa memasukkan ulang API key. Jika kolom dikosongkan, worker memakai `OPENROUTER_MODEL` dari lingkungannya. Simpan key OpenRouter di Profil atau isi `OPENROUTER_API_KEY` di lingkungan worker. Jalankan `npm run worker:ai`. Percakapan hanya menghasilkan jawaban teks. `npm run worker:render` tidak diperlukan untuk menguji Chat.
 
 ### Kalender dan log tim
 

@@ -3,7 +3,7 @@ import type pg from 'pg'
 import {z} from 'zod'
 import {ApiError,transaction} from './database.js'
 import {envelope,ownerHttp} from './owner-http.js'
-import {providerName,readProfileSecret,saveSecret} from './profile-secrets.js'
+import {providerName,readOpenRouterModel,readProfileSecret,saveSecret} from './profile-secrets.js'
 
 export function githubMarkdown(input:string){
   const url=URL.parse(input)
@@ -35,10 +35,27 @@ export function registerProfile(app:FastifyInstance,pool:pg.Pool,ownerId:string,
   const http=ownerHttp(pool,ownerId)
   app.get('/api/v1/profile',async(request,reply)=>{
     reply.header('Cache-Control','no-store')
-    return http.read(request,async client=>{
+    return http.read(request,async (client,actor)=>{
       const {rows}=await client.query('select provider,updated_at from nexus.profile_credentials order by provider')
-      return {telegram_id:ownerId,storage_enabled:Boolean(key),credentials:rows}
+      return {telegram_id:ownerId,storage_enabled:Boolean(key),credentials:rows,
+        openrouter_model:await readOpenRouterModel(client,actor)??null}
     })
+  })
+  app.post('/api/v1/profile/openrouter-model',async(request,reply)=>{
+    const actor=await http.actor(request)
+    const {model}=z.strictObject({
+      model:z.string().trim().max(200).regex(/^[a-z0-9_.-]+\/[a-z0-9_.-]+(?::[a-z0-9_.-]+)*$/i).nullable(),
+    }).parse(request.body)
+    reply.header('Cache-Control','no-store')
+    await transaction(pool,async client=>{
+      if(model===null){
+        await client.query('delete from nexus.profile_openrouter_settings where user_id=$1',[actor])
+      }else{
+        await client.query(`insert into nexus.profile_openrouter_settings(user_id,model) values($1,$2)
+          on conflict(user_id) do update set model=excluded.model`,[actor,model])
+      }
+    },actor)
+    return envelope(request,{model})
   })
   app.post('/api/v1/profile/credentials/:provider',async(request,reply)=>{
     const actor=await http.actor(request)
