@@ -10,14 +10,13 @@ export function Profile({token}:{token:string}){
   const [data,setData]=useState<ProfileData>()
   const [provider,setProvider]=useState<Provider>('openrouter')
   const [key,setKey]=useState('')
-  const [model,setModel]=useState<string>()
   const [message,setMessage]=useState('')
   const [busy,setBusy]=useState(false)
   const refresh=()=>profileApi<ProfileData>('/profile',token).then(setData)
   useEffect(()=>{
     let active=true
     void profileApi<ProfileData>('/profile',token).then(value=>{if(active)setData(value)})
-      .catch(error=>{if(active)setMessage(error.message)})
+      .catch(error=>{if(active)setMessage('Profil belum dapat dimuat. '+error.message)})
     return()=>{active=false}
   },[token])
   async function change(action:'save'|'remove'){
@@ -29,18 +28,6 @@ export function Profile({token}:{token:string}){
       await refresh()
       setMessage(action==='save'?'Kunci tersimpan.':'Kunci dihapus dari profil.')
     }catch(error){setMessage(error instanceof Error?error.message:'Permintaan gagal.')}
-    finally{setBusy(false)}
-  }
-  async function saveModel(event:FormEvent){
-    event.preventDefault()
-    setBusy(true);setMessage('')
-    try{
-      const value=(model??data?.openrouter_model??'').trim()
-      const saved=await profileApi<{model:string|null}>('/profile/openrouter-model',token,{model:value||null})
-      setData(previous=>previous&&({...previous,openrouter_model:saved.model}))
-      setModel(undefined)
-      setMessage(saved.model?'Model OpenRouter tersimpan.':'Model OpenRouter kembali ke konfigurasi server.')
-    }catch(error){setMessage(error instanceof Error?error.message:'Model gagal disimpan.')}
     finally{setBusy(false)}
   }
   return <section className="block"><h2>Profil Owner</h2>
@@ -62,13 +49,7 @@ export function Profile({token}:{token:string}){
             onClick={()=>void change('remove')}>Hapus kunci tersimpan</button>}
         </div>
       </form>
-      {provider==='openrouter'&&<form onSubmit={saveModel}>
-        <label>Model OpenRouter<input autoComplete="off" spellCheck={false} maxLength={200}
-          placeholder="openrouter/auto" value={model??data?.openrouter_model??''}
-          onChange={event=>setModel(event.target.value)} disabled={busy||!data}/></label>
-        <p>Kosongkan kolom untuk memakai model dari konfigurasi server.</p>
-        <button disabled={busy||!data||model===undefined}>Simpan model</button>
-      </form>}
+      {provider==='openrouter'&&<OpenRouterModel token={token}/>}
     </>}
     {message&&<p role="status" className="notice">{message}</p>}
   </section>
@@ -83,6 +64,45 @@ async function profileApi<T>(path:string,token:string,body?:unknown){
     }
     throw error
   }
+}
+
+function OpenRouterModel({token}:{token:string}){
+  const [saved,setSaved]=useState<string|null>()
+  const [draft,setDraft]=useState<string>()
+  const [message,setMessage]=useState('')
+  const [busy,setBusy]=useState(false)
+  const requestVersion=useRef(0)
+  useEffect(()=>{
+    const version=++requestVersion.current
+    void profileApi<{model:string|null}>('/profile/openrouter-model',token).then(result=>{
+      if(version===requestVersion.current)setSaved(result.model)
+    }).catch(error=>{
+      if(version===requestVersion.current)setMessage(error instanceof Error?error.message:'Model belum dapat dimuat.')
+    })
+    return()=>{requestVersion.current++}
+  },[token])
+  async function save(event:FormEvent){
+    event.preventDefault()
+    if(draft===undefined)return
+    requestVersion.current++
+    setBusy(true);setMessage('')
+    try{
+      const result=await profileApi<{model:string|null}>('/profile/openrouter-model',token,{model:draft.trim()||null})
+      setSaved(result.model)
+      setDraft(undefined)
+      setMessage(result.model?'Model OpenRouter tersimpan.':'Model OpenRouter kembali ke konfigurasi server.')
+    }catch(error){setMessage(error instanceof Error?error.message:'Model gagal disimpan.')}
+    finally{setBusy(false)}
+  }
+
+  return <form onSubmit={save}>
+    <label>Model OpenRouter<input autoComplete="off" spellCheck={false} maxLength={200}
+      placeholder="openrouter/auto" value={draft??saved??''}
+      onChange={event=>setDraft(event.target.value)} disabled={busy}/></label>
+    <p>Kosongkan kolom untuk memakai model dari konfigurasi server.</p>
+    <button disabled={busy||draft===undefined}>{busy?'Menyimpan…':'Simpan model'}</button>
+    {message&&<p role="status" className="notice">{message}</p>}
+  </form>
 }
 
 type DriveStatus={enabled:boolean;connected:boolean;profile_enabled:boolean;client_id:string|null;redirect_uri:string|null}

@@ -117,7 +117,9 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   const openrouterKey='fixture-openrouter-key'
   await request('/api/v1/profile/credentials/openrouter',{action:'save',api_key:openrouterKey},200)
   const modelPath='/api/v1/profile/openrouter-model'
+  assert.deepEqual(await request(modelPath),{model:null})
   await request(modelPath,{model:'openrouter/auto'},200)
+  assert.deepEqual(await request(modelPath),{model:'openrouter/auto'})
   await request(modelPath,{model:'invalid model'},400)
   assert.equal((await request('/api/v1/profile')).openrouter_model,'openrouter/auto')
   assert.equal(await readProfileSecret(pool,actor,'openrouter',profileKey),openrouterKey)
