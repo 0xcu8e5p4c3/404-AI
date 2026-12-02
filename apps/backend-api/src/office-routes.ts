@@ -157,7 +157,7 @@ export function registerOffice(app:FastifyInstance,pool:pg.Pool,ownerId:string,s
       if(command==='/approvals'&&actor){
         const result=await client.query<{id:string;title:string;output:string|null}>(`select a.id,t.title,r.output
           from nexus.approval_requests a join nexus.employee_runs r on r.id=a.run_id join nexus.tasks t on t.id=r.task_id
-          where a.state='pending' and r.owner_id=$1 order by a.created_at limit 5`,[actor])
+          where a.state='pending' and r.owner_id=$1 and coalesce(r.input->>'purpose','') not in ('schedule_item','schedule_week') order by a.created_at limit 5`,[actor])
         if(!result.rows.length)return 'Tidak ada draft yang menunggu persetujuan.'
         const first=result.rows[0]
         if(first.output && first.output.length<=3000){

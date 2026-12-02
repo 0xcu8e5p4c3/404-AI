@@ -57,3 +57,9 @@ Tanpa `TEST_DATABASE_URL`, suite Telegram berjalan dan suite PostgreSQL dilewati
 ## Percakapan OpenRouter
 
 Buka **Chat** dari Mini App, pilih project, dan aktifkan pekerja yang ingin diajak bicara. Isi `AI_PROVIDER=openrouter`, `OPENROUTER_MODEL`, serta batas panggilan harian dan bulanan yang lebih besar dari 0. Simpan key OpenRouter di Profil atau isi `OPENROUTER_API_KEY` di lingkungan worker. Jalankan `npm run worker:ai`. Percakapan hanya menghasilkan jawaban teks. `npm run worker:render` tidak diperlukan untuk menguji Chat.
+
+### Kalender dan log tim
+
+Jalankan migrasi sebelum memakai kalender. Di **Pekerjaan**, pilih channel dan minggu, lalu tekan **Minta jadwal ke Sasa**. AI worker membuat tujuh usulan berisi ide dan jam lokal channel. Jadwal disimpan setelah Owner menekan **Setujui**. Pilih **Chat Sasa** pada usulan atau item kalender untuk meminta perubahan. Perubahan yang masih menunggu persetujuan tidak mengubah jadwal yang sudah tersimpan. Satu channel tetap memiliki paling banyak satu item per tanggal.
+
+**Chat** menampilkan log pesan Owner dan tanggapan pekerja yang tersimpan pada project. Filter pekerja membantu melihat percakapan dan usulan Sasa. AI worker harus aktif untuk membalas atau menyiapkan jadwal.

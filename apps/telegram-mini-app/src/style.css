@@ -158,3 +158,50 @@ form+form{border-color:#363636}progress{accent-color:#ececec}
 @media(prefers-reduced-motion:reduce){
   .opening-mark strong,.opening-ai,.opening-corner,.opening-progress span{animation:none}
 }
+
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.shell{border:0}
+.app-bar{display:grid;grid-template-columns:1fr auto 1fr;min-height:57px;border:0;background:#0b0b0c}
+.brand-wordmark{grid-column:2;justify-self:center;color:#f5f5f5;font:850 26px/1 monospace;letter-spacing:-.1em}
+.brand-wordmark span{font-size:.55em;letter-spacing:0;margin-left:.24em}
+.app-bar .profile-menu{grid-column:3;justify-self:end}
+.shell:has(.bottom-nav) main{padding-bottom:calc(80px + env(safe-area-inset-bottom))}
+.bottom-nav{position:fixed;z-index:6;bottom:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;
+  padding:6px max(10px,calc((100vw - 580px)/2)) calc(7px + env(safe-area-inset-bottom));
+  border-top:1px solid #303030;background:#101010fa;overflow:visible}
+.bottom-nav button{display:grid;justify-items:center;gap:2px;padding:4px;color:#aaa;background:transparent;border:1px solid transparent;text-align:center;font-size:12px;min-width:0}
+.bottom-nav button span{width:auto;font-size:20px;color:inherit;line-height:1}
+.bottom-nav button.chosen,.bottom-nav button:hover{color:#fff;border-color:transparent;background:#252525}
+.calendar-view,.chat-log{max-width:880px;margin-inline:auto}
+.calendar-toolbar,.log-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 16px;border-bottom:1px solid #333}
+.calendar-toolbar h2,.log-heading h2{font-size:17px;margin:0}
+.calendar-toolbar small,.log-heading small{color:#aaa}
+.week-controls{display:flex;align-items:center;gap:5px;flex:none}
+.week-controls button{padding:5px 9px;font-size:18px}
+.week-controls input{padding:5px;width:auto}
+.schedule-list,.schedule-proposal,.calendar-empty,.chat-log{background:#151515;border:1px solid #303030;border-radius:12px;margin-bottom:12px}
+.schedule-list:empty{display:none}
+.schedule-proposal>header,.schedule-actions,.calendar-empty{padding:12px 16px}
+.schedule-proposal>header,.schedule-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.schedule-proposal>header small{color:#aaa;margin-left:auto}
+.schedule-proposal>p{padding:0 16px}
+.schedule-row{display:grid;grid-template-columns:92px minmax(0,1fr) auto;gap:12px;padding:12px 16px;align-items:center}
+.schedule-row+.schedule-row,.schedule-proposal .schedule-row{border-top:1px solid #2c2c2c}
+.schedule-date{display:grid;gap:2px;color:#bfbfbf;font-size:12px}.schedule-date strong{color:#fff}
+.schedule-row h3,.schedule-row p{margin:0;overflow-wrap:anywhere}.schedule-row h3{font-size:14px}.schedule-row p{color:#bcbcbc;font-size:13px}
+.chat-log{overflow:hidden}
+.chat-timeline{max-height:min(52vh,630px);min-height:170px;overflow:auto;padding:9px 16px}
+.log-entry{display:grid;grid-template-columns:33px minmax(0,1fr);gap:10px;padding:9px 0}
+.log-avatar{display:grid;place-items:center;width:32px;height:32px;border-radius:9px;background:#2f2f2f;color:#f5f5f5;font-size:13px;font-weight:750}
+.log-entry header{display:flex;gap:7px;flex-wrap:wrap;align-items:baseline}
+.log-entry strong{color:#f3f3f3;font-size:14px}.log-entry small,.log-entry time,.log-status,.log-empty{color:#aaa;font-size:12px}
+.log-entry p{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;color:#e6e6e6;font-size:14px}
+.log-composer{max-width:none;margin:0;padding:12px 16px;border-top:1px solid #333;gap:7px}
+.log-composer>label{max-width:210px}
+.message-input,.revision-context{display:flex;align-items:center;gap:8px}.message-input textarea{flex:1}
+.revision-context{justify-content:space-between;color:#e6e6e6;font-size:13px}
+@media(max-width:480px){
+  .calendar-toolbar,.log-heading{padding-inline:10px}.calendar-toolbar h2,.log-heading h2{font-size:15px}
+  .schedule-row{grid-template-columns:75px minmax(0,1fr);gap:7px;padding-inline:10px}.schedule-row>button{grid-column:2;justify-self:start}
+  .chat-timeline,.log-composer{padding-inline:10px}
+}

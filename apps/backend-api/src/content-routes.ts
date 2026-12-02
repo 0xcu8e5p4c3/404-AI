@@ -1,3 +1,4 @@
+import {decideEmployeeApproval} from './employee-routes.js'
 import type { FastifyInstance } from 'fastify'
 import type pg from 'pg'
 import { z } from 'zod'
@@ -5,6 +6,12 @@ import { sceneSchema } from '../../../video/scene.js'
 import { audit, projectForWrite, requireRow, taskEvent } from './core.js'
 import { ApiError } from './database.js'
 import { ownerHttp } from './owner-http.js'
+
+function dayOffset(date:string,offset:number){
+  const value=new Date(date+'T00:00:00Z')
+  value.setUTCDate(value.getUTCDate()+offset)
+  return value.toISOString().slice(0,10)
+}
 
 const idParam = z.object({id:z.uuid()})
 const item = z.strictObject({title:z.string().trim().min(1).max(120),brief:z.string().trim().min(1).max(2000)})
@@ -61,7 +68,7 @@ export function registerContent(app: FastifyInstance,pool: pg.Pool,ownerId: stri
   })
   async function queueDraft(
     client:pg.PoolClient,actor:string,project:string,channel:string,slug:'sasa'|'fajar',title:string,
-    text:string,context:Record<string,string|number>,
+    text:string,context:Record<string,string|number|undefined>,ownerMessage=text,
   ){
     const {rows}=await client.query<{id:string;name:string;role:string}>(
       `select e.id,e.name,e.role from nexus.employees e join nexus.employee_assignments a on a.employee_id=e.id
@@ -78,9 +85,9 @@ export function registerContent(app: FastifyInstance,pool: pg.Pool,ownerId: stri
        where a.project_id=$1 and a.employee_id=$2 order by v.skill_id limit 5`,[project,employee.id])
     await client.query(
       "insert into nexus.messages(project_id,conversation_id,user_id,sender,body) values($1,$2,$3,'owner',$4)",
-      [project,conversation.id,actor,text])
+      [project,conversation.id,actor,ownerMessage])
     const run=await requireRow(client,`insert into nexus.employee_runs(project_id,task_id,employee_id,conversation_id,owner_id,input)
-      values($1,$2,$3,$4,$5,$6) returning id,status,task_id`,
+      values($1,$2,$3,$4,$5,$6) returning id,status,task_id,conversation_id`,
       [project,task.id,employee.id,conversation.id,actor,{employee,text,skills:skills.rows,history:[],...context}])
     await taskEvent(client,actor,task,'task.dispatched')
     return run
@@ -100,13 +107,160 @@ export function registerContent(app: FastifyInstance,pool: pg.Pool,ownerId: stri
       return run
     })
   })
+  const scheduled=item.extend({date:z.iso.date(),time:z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)})
+  type Entry=z.infer<typeof scheduled>
+  function parseProposal(raw:string|null,purpose:string,startDate:string):Entry[]|null{
+    if(!raw)return null
+    try{
+      const json=JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/gi,''))
+      if(purpose==='schedule_item')return [scheduled.parse(json)]
+      const list=z.array(scheduled).length(7).parse(json).sort((a,b)=>a.date.localeCompare(b.date))
+      return list.every((entry,index)=>entry.date===dayOffset(startDate,index))&&
+        new Set(list.map(entry=>entry.title.toLowerCase())).size===7?list:null
+    }catch{return null}
+  }
+  app.get('/api/v1/projects/:id/calendar-proposals',request=>{
+    const {id}=idParam.parse(request.params)
+    const {channel_id,from}=z.object({channel_id:z.uuid(),from:z.iso.date()}).parse(request.query)
+    return http.read(request,async(client,actor)=>{
+      await requireRow(client,'select id from nexus.channels where id=$1 and project_id=$2',[channel_id,id])
+      const {rows}=await client.query<{id:string;status:string;purpose:string;start_date:string;content_id:string|null;output:string|null;review_reason:string|null}>(
+        `select r.id,r.status,r.input->>'purpose' purpose,r.input->>'startDate' start_date,
+          r.input->>'contentId' content_id,r.output,r.review_reason
+         from nexus.employee_runs r join nexus.conversations c on c.id=r.conversation_id and c.user_id=$4
+         left join nexus.content_items i on i.id::text=r.input->>'contentId'
+         where r.project_id=$1 and r.input->>'channelId'=$2 and r.owner_id=$4
+         and ((r.input->>'purpose'='schedule_week' and r.input->>'startDate'=$3)
+           or (r.input->>'purpose'='schedule_item' and i.scheduled_date between $3::date and $3::date+6))
+         and r.status not in ('completed','cancelled')
+         order by r.created_at desc limit 20`,[id,channel_id,from,actor])
+      return rows.map(({output,...row})=>({...row,entries:row.status==='awaiting_approval'?parseProposal(output,row.purpose,row.start_date):null}))
+    })
+  })
+  app.post('/api/v1/calendar-proposals/generate',(request,reply)=>{
+    const input=scope.parse(request.body)
+    return http.write(request,reply,`calendar.propose:${input.project_id}`,input,async(client,actor)=>{
+      await projectForWrite(client,input.project_id)
+      const channel=await client.query<{name:string;timezone:string}>(
+        'select name,timezone from nexus.channels where id=$1 and project_id=$2',[input.channel_id,input.project_id])
+      if(!channel.rows[0])throw new ApiError(404,'NOT_FOUND','Channel tidak ditemukan.')
+      const exists=await client.query(
+        `select 1 from nexus.content_items where channel_id=$1 and scheduled_date between $2::date and $2::date+6`,
+        [input.channel_id,input.start_date])
+      if(exists.rowCount)throw new ApiError(409,'CALENDAR_EXISTS','Gunakan Chat Sasa untuk mengubah jadwal yang sudah ada.')
+      const prior=await client.query(
+        `select 1 from nexus.employee_runs where project_id=$1 and input->>'channelId'=$2 and input->>'startDate'=$3
+         and input->>'purpose'='schedule_week' and status in ('queued','running','awaiting_approval')`,
+        [input.project_id,input.channel_id,input.start_date])
+      if(prior.rowCount)throw new ApiError(409,'PROPOSAL_PENDING','Sudah ada usulan aktif untuk minggu ini.')
+      const ideas=await client.query<{title:string}>(
+        'select title from nexus.content_items where channel_id=$1 order by scheduled_date desc limit 25',[input.channel_id])
+      const message='Tolong siapkan kalender konten untuk tujuh hari mulai '+input.start_date+'.'
+      const text=`${message} Channel: ${channel.rows[0].name}. Zona waktu ${channel.rows[0].timezone}. Tentukan ide, ringkasan, dan jam lokal. Hindari judul ${JSON.stringify(ideas.rows.map(row=>row.title))}. Jawab hanya array JSON berisi tujuh objek {"date":"YYYY-MM-DD","time":"HH:mm","title":"...","brief":"..."}, satu per tanggal dari ${input.start_date} sampai ${dayOffset(input.start_date,6)}.`
+      return queueDraft(client,actor,input.project_id,input.channel_id,'sasa','Kalender bersama Sasa',text,
+        {purpose:'schedule_week',channelId:input.channel_id,startDate:input.start_date},message)
+    })
+  })
+  app.post('/api/v1/content/:id/schedule-request',(request,reply)=>{
+    const {id}=idParam.parse(request.params)
+    const input=z.strictObject({message:z.string().trim().min(1).max(3000)}).parse(request.body)
+    return http.write(request,reply,`calendar.request:${id}`,input,async(client,actor)=>{
+      const previous=await content(client,id)
+      await projectForWrite(client,previous.project_id)
+      const {rows}=await client.query<{revision:number;date:string;time:string|null;title:string;brief:string;timezone:string}>(
+        `select i.revision,i.scheduled_date::text date,to_char(i.scheduled_time,'HH24:MI') time,i.title,i.brief,c.timezone
+         from nexus.content_items i join nexus.channels c on c.id=i.channel_id where i.id=$1`,[id])
+      const current=rows[0]
+      const pending=await client.query(
+        `select 1 from nexus.employee_runs where project_id=$1 and input->>'contentId'=$2
+         and input->>'purpose'='schedule_item' and status in ('queued','running','awaiting_approval')`,[previous.project_id,id])
+      if(pending.rowCount)throw new ApiError(409,'PROPOSAL_PENDING','Putuskan usulan sebelumnya dahulu.')
+      const conflicts=await client.query<{date:string}>(
+        `select scheduled_date::text date from nexus.content_items
+         where channel_id=$1 and id<>$2 and scheduled_date between $3::date-60 and $3::date+60 order by scheduled_date`,
+        [previous.channel_id,id,current.date])
+      const text=`Revisi tepat satu jadwal konten. Jadwal saat ini: ${JSON.stringify(current)}. Permintaan Owner: ${input.message}. Hindari tanggal yang sudah terisi: ${JSON.stringify(conflicts.rows.map(row=>row.date))}. Jawab hanya objek JSON {"date":"YYYY-MM-DD","time":"HH:mm","title":"...","brief":"..."}. Pertahankan bagian yang tidak diminta berubah.`
+      return queueDraft(client,actor,previous.project_id,previous.channel_id,'sasa','Revisi: '+current.title.slice(0,100),text,
+        {purpose:'schedule_item',channelId:previous.channel_id,startDate:current.date,contentId:id,revision:current.revision},input.message)
+    })
+  })
+  app.post('/api/v1/calendar-proposals/:id/revise',(request,reply)=>{
+    const {id}=idParam.parse(request.params)
+    const input=z.strictObject({message:z.string().trim().min(1).max(3000)}).parse(request.body)
+    return http.write(request,reply,`calendar.revise_proposal:${id}`,input,async(client,actor)=>{
+      const {rows}=await client.query<{project_id:string;approval_id:string;output:string|null;
+        context:{purpose:string;channelId:string;startDate:string;contentId?:string;revision?:number;text:string}}>(
+        `select r.project_id,a.id approval_id,r.output,r.input context from nexus.employee_runs r
+         join nexus.approval_requests a on a.run_id=r.id where r.id=$1 and r.owner_id=$2
+         and r.status='awaiting_approval' and a.state='pending' and r.input->>'purpose' in ('schedule_week','schedule_item')`,
+        [id,actor])
+      const row=rows[0]
+      if(!row)throw new ApiError(404,'NOT_FOUND','Usulan tidak lagi menunggu review.')
+      await projectForWrite(client,row.project_id)
+      const {text:brief,purpose,channelId,startDate,contentId,revision}=row.context
+      const baseline=brief.split('\nUsulan sebelumnya:')[0]
+      const text=`${baseline}\nUsulan sebelumnya: ${row.output??'belum tersedia'}. Perubahan dari Owner: ${input.message}. Terapkan perubahan ini dan pertahankan bentuk JSON yang diminta.`
+      await decideEmployeeApproval(client,actor,row.approval_id,{decision:'rejected',reason:'Owner meminta revisi'},request.id,true)
+      return queueDraft(client,actor,row.project_id,channelId,'sasa','Revisi usulan kalender',text,
+        {purpose,channelId,startDate,contentId,revision},input.message)
+    })
+  })
+  app.post('/api/v1/calendar-proposals/:id/decision',(request,reply)=>{
+    const {id}=idParam.parse(request.params)
+    const input=z.strictObject({decision:z.enum(['approved','rejected'])}).parse(request.body)
+    return http.write(request,reply,`calendar.decision:${id}`,input,async(client,actor)=>{
+      const {rows}=await client.query<{project_id:string;approval_id:string;purpose:string;channel_id:string;start_date:string;content_id:string|null;revision:string|null;output:string|null}>(
+        `select r.project_id,a.id approval_id,r.input->>'purpose' purpose,r.input->>'channelId' channel_id,
+         r.input->>'startDate' start_date,r.input->>'contentId' content_id,r.input->>'revision' revision,r.output
+         from nexus.employee_runs r join nexus.approval_requests a on a.run_id=r.id
+         where r.id=$1 and r.owner_id=$2 and r.status='awaiting_approval' and a.state='pending'
+         and r.input->>'purpose' in ('schedule_week','schedule_item')`,[id,actor])
+      const row=rows[0]
+      if(!row)throw new ApiError(404,'NOT_FOUND','Usulan kalender tidak tersedia.')
+      await projectForWrite(client,row.project_id)
+      if(input.decision==='approved'){
+        const entries=parseProposal(row.output,row.purpose,row.start_date)
+        if(!entries)throw new ApiError(422,'INVALID_PROPOSAL','Format jadwal dari AI tidak valid.')
+        const similar=await client.query(
+          `select 1 from nexus.content_items where channel_id=$1
+           and ($2::uuid is null or id<>$2) and lower(title)=any($3::text[])
+           and scheduled_date between $4::date-30 and $5::date+30 limit 1`,
+          [row.channel_id,row.content_id,entries.map(entry=>entry.title.toLowerCase()),entries[0].date,entries.at(-1)!.date])
+        if(similar.rowCount)throw new ApiError(409,'DUPLICATE_TOPIC','Judul sudah dipakai. Minta Sasa mengubah ide tersebut.')
+
+        if(row.purpose==='schedule_week'){
+          const stored=await requireRow(client,
+            "insert into nexus.content_plans(project_id,channel_id,start_date,state) values($1,$2,$3,'approved') returning id",
+            [row.project_id,row.channel_id,row.start_date])
+          for(const entry of entries){
+            const created=await requireRow(client,`insert into nexus.content_items
+              (project_id,channel_id,plan_id,scheduled_date,scheduled_time,title,brief)
+              values($1,$2,$3,$4,$5,$6,$7) returning id`,[row.project_id,row.channel_id,stored.id,entry.date,entry.time,entry.title,entry.brief])
+            await client.query(`insert into nexus.content_versions(project_id,content_id,revision,title,brief,scheduled_date,scheduled_time)
+              values($1,$2,1,$3,$4,$5,$6)`,[row.project_id,created.id,entry.title,entry.brief,entry.date,entry.time])
+          }
+        }else{
+          const entry=entries[0]
+          const updated=await client.query<{revision:number}>(`update nexus.content_items
+            set title=$2,brief=$3,scheduled_date=$4,scheduled_time=$5,revision=revision+1
+            where id=$1 and project_id=$6 and channel_id=$7 and revision=$8 returning revision`,
+            [row.content_id,entry.title,entry.brief,entry.date,entry.time,row.project_id,row.channel_id,Number(row.revision)])
+          if(!updated.rowCount)throw new ApiError(409,'STALE_REVISION','Jadwal berubah. Minta usulan baru dari Sasa.')
+          await client.query(`insert into nexus.content_versions(project_id,content_id,revision,title,brief,scheduled_date,scheduled_time)
+            values($1,$2,$3,$4,$5,$6,$7)`,[row.project_id,row.content_id,updated.rows[0].revision,entry.title,entry.brief,entry.date,entry.time])
+        }
+      }
+      await decideEmployeeApproval(client,actor,row.approval_id,{decision:input.decision,reason:'Putusan kalender'},request.id,true)
+      return {id,state:input.decision}
+    })
+  })
   app.get('/api/v1/projects/:id/calendar',request=>{
     const {id}=idParam.parse(request.params)
     const {channel_id,from}=z.object({channel_id:z.uuid(),from:z.iso.date()}).parse(request.query)
     return http.read(request,async client=>{
       await requireRow(client,'select id from nexus.channels where project_id=$1 and id=$2',[id,channel_id])
-      return (await client.query(`select i.*,p.state as plan_state from nexus.content_items i
-        join nexus.content_plans p on p.id=i.plan_id where i.project_id=$1 and i.channel_id=$2
+      return (await client.query(`select i.*,i.scheduled_date::text as scheduled_date,c.timezone,p.state as plan_state from nexus.content_items i
+        join nexus.content_plans p on p.id=i.plan_id join nexus.channels c on c.id=i.channel_id where i.project_id=$1 and i.channel_id=$2
         and i.scheduled_date between $3::date and $3::date+6 order by i.scheduled_date`,[id,channel_id,from])).rows
     })
   })

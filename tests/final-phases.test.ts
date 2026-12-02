@@ -181,6 +181,41 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   const scriptReview=await request('/api/v1/employee-runs/'+scriptDraft.id)
   await request('/api/v1/approvals/'+scriptReview.approval.id+'/decision',{decision:'approved'})
   assert.equal((await request(nextContent+'/scripts',{source_run_id:scriptDraft.id})).script,'Draft Fajar')
+  const start='2026-12-20'
+  const scope={project_id:project,channel_id:channel,start_date:start}
+  const seven=Array.from({length:7},(_,i)=>({date:`2026-12-${20+i}`,time:'09:30',title:`Topik jadwal ${i+1}`,brief:'Ringkasan'}))
+  let answer:unknown=seven
+  const scheduler=new EmployeeEngine(pool,actor,{daily:20,monthly:20},{
+    name:'openrouter',model:'fixture',
+    async draft(){return {text:JSON.stringify(answer),inputTokens:10,outputTokens:10}},
+  })
+  const proposal=await request('/api/v1/calendar-proposals/generate',scope)
+  await scheduler.processOne(new AbortController().signal)
+  const proposalFeed=prefix+`/calendar-proposals?channel_id=${channel}&from=${start}`
+  const calendarFeed=prefix+`/calendar?channel_id=${channel}&from=${start}`
+  assert.equal((await request(proposalFeed))[0].entries.length,7)
+  assert.equal((await request(calendarFeed)).length,0)
+  const pendingDecision=await request('/api/v1/employee-runs/'+proposal.id)
+  await request('/api/v1/approvals/'+pendingDecision.approval.id+'/decision',{decision:'approved'},409)
+  const replaced=await request('/api/v1/calendar-proposals/'+proposal.id+'/revise',{message:'Ubah jam pembuka ke jam sebelas.'})
+  answer=[{...seven[0],time:'11:00'},...seven.slice(1)]
+  await scheduler.processOne(new AbortController().signal)
+  assert.deepEqual((await request(proposalFeed)).map((row:{id:string})=>row.id),[replaced.id])
+  await request('/api/v1/calendar-proposals/'+replaced.id+'/decision',{decision:'approved'})
+  const confirmed=await request(calendarFeed)
+  assert.equal(confirmed[0].scheduled_time,'11:00:00')
+  const target=confirmed[0]
+  const revision=await request('/api/v1/content/'+target.id+'/schedule-request',{message:'Pindahkan ke tanggal 27 dan ganti topik.'})
+  answer={date:'2026-12-27',time:'12:45',title:'Ide pengganti',brief:'Ringkasan baru'}
+  await scheduler.processOne(new AbortController().signal)
+  assert.equal((await request(calendarFeed))[0].title,target.title)
+  await request('/api/v1/calendar-proposals/'+revision.id+'/decision',{decision:'approved'})
+  assert.equal((await request(calendarFeed)).length,6)
+  assert.equal((await request(prefix+`/calendar?channel_id=${channel}&from=2026-12-27`))[0].title,'Ide pengganti')
+  const log=await request(prefix+'/conversation-log')
+  assert(log.some((message:{sender:string;worker_name:string;body:string})=>
+    message.sender==='owner'&&message.worker_name==='Sasa'&&message.body==='Pindahkan ke tanggal 27 dan ganti topik.'))
+  assert(log.some((message:{sender:string;body:string})=>message.sender==='employee'&&message.body.includes('Ide pengganti')))
   const bytes=Buffer.from('fixture mp4 bytes')
   const digest=createHash('sha256').update(bytes).digest('hex')
   const media=await transaction(pool,async client=>{

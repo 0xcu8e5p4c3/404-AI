@@ -103,6 +103,19 @@ export function registerEmployees(app: FastifyInstance, pool: pg.Pool, ownerId: 
         [input.project_id,input.employee_id,actor,input.title])
     })
   })
+  app.get('/api/v1/projects/:id/conversation-log',request=>{
+    const {id}=params.parse(request.params)
+    return read(request,async(client,actor)=>{
+      await requireRow(client,'select id from nexus.projects where id=$1',[id])
+      return (await client.query(
+        `select m.id,m.sender,m.body,m.created_at,c.id conversation_id,c.title,e.name worker_name,e.slug,
+          r.input->>'purpose' purpose
+        from nexus.messages m join nexus.conversations c on c.id=m.conversation_id and c.user_id=$2
+        join nexus.employees e on e.id=c.employee_id
+        left join lateral (select input from nexus.employee_runs where conversation_id=c.id order by created_at,id limit 1) r on true
+        where m.project_id=$1 and m.user_id=$2 order by m.created_at desc,m.id desc limit 80`,[id,actor])).rows.reverse()
+    })
+  })
   app.get('/api/v1/conversations/:id', request => {
     const { id } = params.parse(request.params)
     return read(request,async client => {
@@ -187,12 +200,15 @@ export function registerEmployees(app: FastifyInstance, pool: pg.Pool, ownerId: 
 }
 
 export async function decideEmployeeApproval(client:pg.PoolClient,actor:string,id:string,
-  input:{decision:'approved'|'rejected';reason:string;manual_output?:string},requestId:string){
-  const result = await client.query<{id:string;project_id:string;run_id:string;task_id:string;output:string|null;conversation_id:string}>(
-    `select a.id,a.project_id,a.run_id,r.task_id,r.output,r.conversation_id from nexus.approval_requests a
+  input:{decision:'approved'|'rejected';reason:string;manual_output?:string},requestId:string,calendarDecision=false){
+  const result = await client.query<{id:string;project_id:string;run_id:string;task_id:string;output:string|null;conversation_id:string;purpose:string|null}>(
+    `select a.id,a.project_id,a.run_id,r.task_id,r.output,r.conversation_id,r.input->>'purpose' purpose from nexus.approval_requests a
      join nexus.employee_runs r on r.id=a.run_id where a.id=$1 and r.owner_id=nexus.actor()`,[id])
   const item = result.rows[0]
   if (!item) throw new ApiError(404,'NOT_FOUND','Persetujuan tidak ditemukan.')
+  if(!calendarDecision && ['schedule_item','schedule_week'].includes(item.purpose??'')){
+    throw new ApiError(409,'CALENDAR_DECISION_REQUIRED','Putuskan usulan ini melalui kalender.')
+  }
   await projectForWrite(client,item.project_id)
   if (input.manual_output && (item.output || input.decision !== 'approved')) {
     throw new ApiError(400,'MANUAL_OUTPUT_INVALID','Output manual hanya untuk persetujuan tanpa draft.')
