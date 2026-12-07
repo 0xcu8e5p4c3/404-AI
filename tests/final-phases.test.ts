@@ -45,15 +45,15 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   const channel=(await request(`/api/v1/projects/${project}/channels`,{name:'Nusantara'})).id
   const manualPath=`/api/v1/projects/${project}/channels/${channel}/manual-tasks`
   const templates=await request(manualPath)
-  assert.equal(templates.length,8)
+  assert.equal(templates.length,12)
   assert(templates.every((task:{task_id:string|null})=>task.task_id===null))
   const {tasks:assigned}=await request(manualPath,{})
-  assert.equal(assigned.length,8)
+  assert.equal(assigned.length,12)
   assert(assigned.every((task:{status:string})=>task.status==='assigned'))
-  assert.match(assigned.find((task:{slug:string})=>task.slug==='gilang').title,/Thumbnail/)
-  const dindaTask=assigned.find((task:{slug:string})=>task.slug==='dinda')
-  const {tasks:completed}=await request(manualPath+'/'+dindaTask.task_id+'/complete',{version:dindaTask.version},200)
-  assert.equal(completed.find((task:{slug:string})=>task.slug==='dinda').status,'completed')
+  assert.match(assigned.find((task:{slug:string})=>task.slug==='tantra').title,/Render MP4, TTS & thumbnail/)
+  const darmaTask=assigned.find((task:{slug:string})=>task.slug==='darma')
+  const {tasks:completed}=await request(manualPath+'/'+darmaTask.task_id+'/complete',{version:darmaTask.version},200)
+  assert.equal(completed.find((task:{slug:string})=>task.slug==='darma').status,'completed')
   assert.deepEqual((await request(manualPath,{})).tasks,completed)
   Object.assign(calendarAutomation,{projectId:project,channelId:channel})
   const prefix=`/api/v1/projects/${project}`
@@ -85,7 +85,7 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
 
   const web=await app.inject('/office/')
   assert.equal(web.statusCode,200,web.body)
-  assert.match(web.body,/404 AI/)
+  assert.match(web.body,/Majelis AI/)
   assert.equal((await app.inject(prefix+'/office')).statusCode,401)
   const socket=await app.injectWS(prefix+'/events')
   const response=once(socket,'message')
@@ -132,24 +132,24 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
     const snapshot=await request(prefix+'/office')
     return snapshot.employees.find((employee:{slug:string})=>employee.slug===slug)
   }
-  assert.equal((await officeWorker('dinda')).status,'offline')
+  assert.equal((await officeWorker('tantra')).status,'offline')
   await transaction(pool,client=>client.query(
     `update nexus.render_jobs set state='running',progress=58,lease_expires_at=now()+interval '1 minute' where id=$1`,
     [render.id]),actor)
-  assert.equal((await officeWorker('dinda')).status,'rendering')
-  assert.equal((await officeWorker('dinda')).task_title,'Render video · 58%')
+  assert.equal((await officeWorker('tantra')).status,'rendering')
+  assert.equal((await officeWorker('tantra')).task_title,'Render video · 58%')
   await transaction(pool,client=>client.query(
     "update nexus.render_jobs set lease_expires_at=now()-interval '1 second' where id=$1",[render.id]),actor)
-  assert.equal((await officeWorker('dinda')).status,'offline')
+  assert.equal((await officeWorker('tantra')).status,'offline')
   const roster=await request('/api/v1/employees?project_id='+project)
-  for(const slug of ['sasa','fajar']){
+  for(const slug of ['arya','rangga']){
     const employee=roster.find((it:{slug:string})=>it.slug===slug)
     await request(`/api/v1/employees/${employee.id}/assignment`,{project_id:project,enabled:true})
   }
-  const sasa=roster.find((it:{slug:string})=>it.slug==='sasa')
+  const arya=roster.find((it:{slug:string})=>it.slug==='arya')
   const linkedSkill=await request('/api/v1/skills',{project_id:project,...importedSkill})
-  await request('/api/v1/employees/'+sasa.id+'/skills',{project_id:project,skill_id:linkedSkill.id,version:1})
-  const chat=await request('/api/v1/conversations',{project_id:project,employee_id:sasa.id,title:'Chat fixture'})
+  await request('/api/v1/employees/'+arya.id+'/skills',{project_id:project,skill_id:linkedSkill.id,version:1})
+  const chat=await request('/api/v1/conversations',{project_id:project,employee_id:arya.id,title:'Chat fixture'})
   const chatRun=await request('/api/v1/conversations/'+chat.id+'/messages',{mode:'chat',text:'Jawab satu kata: halo'})
   await request('/api/v1/conversations/'+chat.id+'/messages',{mode:'chat',text:'Pesan berikut'},409)
   let chatCalls=0
@@ -157,7 +157,7 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
     chatCalls++
     assert.equal(String(raw),'https://openrouter.ai/api/v1/chat/completions')
     const payload=JSON.parse(String(options?.body))
-    assert.match(payload.messages[0].content,/404 AI/)
+    assert.match(payload.messages[0].content,/Majelis AI/)
     assert.equal(payload.messages.at(-1).content,'Jawab satu kata: halo')
     return Response.json({choices:[{finish_reason:'stop',message:{content:'Halo'}}],usage:{prompt_tokens:20,completion_tokens:1}})
   })
@@ -170,20 +170,20 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   assert.equal(chatCalls,1)
   const nextWeek={project_id:project,channel_id:channel,start_date:'2026-12-08'}
   const weeklyDraft=await request('/api/v1/content-plans/generate',{...nextWeek,brief:'Buat tujuh judul baru'})
-  assert.equal((await officeWorker('sasa')).status,'thinking')
+  assert.equal((await officeWorker('arya')).status,'thinking')
   const draftWorker=new EmployeeEngine(pool,actor,{daily:3,monthly:3},{
     name:'fixture',model:'fixture',
     async draft(input){
-      if(input.employee.name==='Sasa')assert.equal(input.skills[0].instructions,importedSkill.instructions)
-      if(input.employee.name==='Sasa')return {text:JSON.stringify(
+      if(input.employee.name==='Arya')assert.equal(input.skills[0].instructions,importedSkill.instructions)
+      if(input.employee.name==='Arya')return {text:JSON.stringify(
         Array.from({length:7},(_,i)=>({title:`Minggu kedua ${i+1}`,brief:'Draf kedua'}))),inputTokens:30,outputTokens:20}
-      return {text:JSON.stringify({script:'Draft Fajar',scene:draft.scene}),inputTokens:30,outputTokens:20}
+      return {text:JSON.stringify({script:'Draft Rangga',scene:draft.scene}),inputTokens:30,outputTokens:20}
     },
   })
   const localSignal=new AbortController().signal
   await request('/api/v1/content-plans',{...nextWeek,source_run_id:weeklyDraft.id},409)
   assert.equal(await draftWorker.processOne(localSignal),true)
-  assert.equal((await officeWorker('sasa')).status,'waiting_approval')
+  assert.equal((await officeWorker('arya')).status,'waiting_approval')
   const reviewed=await request('/api/v1/employee-runs/'+weeklyDraft.id)
   const list=await app.inject({method:'POST',url:webhook,
     headers:{'x-telegram-bot-api-secret-token':secret},
@@ -196,7 +196,7 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
       message:{chat:update.message.chat},data:approve}}})
   assert.equal(approved.statusCode,200,approved.body)
   assert.equal(approved.json().text,'Draft disetujui.')
-  assert.equal((await officeWorker('sasa')).status,'idle')
+  assert.equal((await officeWorker('arya')).status,'idle')
   const imported=await request('/api/v1/content-plans',{...nextWeek,source_run_id:weeklyDraft.id})
   assert.equal(imported.items.length,7)
   await request('/api/v1/content-plans/'+imported.id+'/approve',{})
@@ -207,7 +207,7 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   await request(nextContent+'/scripts',{source_run_id:scriptDraft.id},409)
   assert.ok(scriptReview.approval.id)
   const sourcedScript=await request(nextContent+'/scripts',{source_run_id:scriptDraft.id,approve_draft:true})
-  assert.equal(sourcedScript.script,'Draft Fajar')
+  assert.equal(sourcedScript.script,'Draft Rangga')
   assert.equal((await request(nextContent+'/scripts',{source_run_id:scriptDraft.id})).version,sourcedScript.version)
   const start='2026-12-20'
   const scope={project_id:project,channel_id:channel,start_date:start}
@@ -242,7 +242,7 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   assert.equal((await request(prefix+`/calendar?channel_id=${channel}&from=2026-12-27`))[0].title,'Ide pengganti')
   const log=await request(prefix+'/conversation-log')
   assert(log.some((message:{sender:string;worker_name:string;body:string})=>
-    message.sender==='owner'&&message.worker_name==='Sasa'&&message.body==='Pindahkan ke tanggal 27 dan ganti topik.'))
+    message.sender==='owner'&&message.worker_name==='Arya'&&message.body==='Pindahkan ke tanggal 27 dan ganti topik.'))
   assert(log.some((message:{sender:string;body:string})=>message.sender==='employee'&&message.body.includes('Ide pengganti')))
   const automated=(date:string,secret=calendarAutomation.token)=>app.inject({method:'POST',
     url:'/api/v1/internal/workflows/WF-003/runs',headers:{authorization:'Bearer '+secret},
@@ -315,13 +315,13 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   const weekly=await workflow()
   assert.equal(weekly.statusCode,200,weekly.body)
   assert.equal((await workflow()).json().data.id,weekly.json().data.id)
-  const gilang=roster.find((employee:{slug:string})=>employee.slug==='gilang')
-  assert.equal(gilang.enabled,true)
-  await request('/api/v1/employees/'+gilang.id+'/assignment',{project_id:project,enabled:true})
+  const gading=roster.find((employee:{slug:string})=>employee.slug==='gading')
+  assert.equal(gading.enabled,true)
+  await request('/api/v1/employees/'+gading.id+'/assignment',{project_id:project,enabled:true})
   const caption=await request(contentPath+'/caption/generate',{platform:'facebook'})
   const captionWorker=new EmployeeEngine(pool,actor,{daily:30,monthly:30},{
     name:'openrouter',model:'fixture',draft:async input=>{
-      assert.equal(input.employee.name,'Gilang')
+      assert.equal(input.employee.name,'Gading')
       assert.match(input.text,/Halo Nusantara/)
       return {text:'Caption uji untuk Facebook Reels',inputTokens:10,outputTokens:9}
     },

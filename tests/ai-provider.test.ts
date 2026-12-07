@@ -3,7 +3,7 @@ import test from 'node:test'
 import { AnthropicProvider, OpenRouterProvider } from '../workers/ai-worker/provider.js'
 
 const input = {
-  employee: { name: 'Fajar', role: 'Scriptwriter' },
+  employee: { name: 'Rangga', role: 'Story & Script Writer' },
   skills: [], history: [{ sender: 'owner', body: 'Arahan awal' }], text: 'Buat draft.',
 }
 const signal = new AbortController().signal
@@ -32,7 +32,7 @@ test('Anthropic sends a separate system prompt and only accepts completed text',
     assert.equal(headers.get('x-api-key'), 'fixture')
     assert.equal(headers.get('anthropic-version'), '2023-06-01')
     const body = JSON.parse(String(options?.body))
-    assert.match(body.system, /Fajar/)
+    assert.match(body.system, /Rangga/)
     assert.equal(body.messages[0].role, 'user')
     return Response.json({
       stop_reason: stopReason,

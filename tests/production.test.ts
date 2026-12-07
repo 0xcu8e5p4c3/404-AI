@@ -81,13 +81,13 @@ test('render leases fence stale workers, assets are pinned, and employee drafts 
   assert.equal(rendered.state,'verified')
   assert.deepEqual(rendered.attempts.map((item:{state:string})=>item.state),['expired','verified'])
   const roster = await get('/api/v1/employees?project_id='+project)
-  const arka = roster.find((employee:{slug:string})=>employee.slug==='arka').id
-  await post('/api/v1/employees/'+arka+'/assignment',{project_id:project,enabled:true})
+  const rangga = roster.find((employee:{slug:string})=>employee.slug==='rangga').id
+  await post('/api/v1/employees/'+rangga+'/assignment',{project_id:project,enabled:true})
   const skill = (await post('/api/v1/skills',{project_id:project,name:'Brief',instructions:'Buat tiga poin.'})).data
   const version = (await post('/api/v1/skills/'+skill.id+'/versions',{instructions:'Buat empat poin.'})).data
   assert.equal(version.version,2)
-  await post('/api/v1/employees/'+arka+'/skills',{project_id:project,skill_id:skill.id,version:2})
-  const conversation = (await post('/api/v1/conversations',{project_id:project,employee_id:arka,title:'Brief'})).data.id
+  await post('/api/v1/employees/'+rangga+'/skills',{project_id:project,skill_id:skill.id,version:2})
+  const conversation = (await post('/api/v1/conversations',{project_id:project,employee_id:rangga,title:'Brief'})).data.id
   async function dispatch(title:string) {
     const task = (await post('/api/v1/tasks',{project_id:project,title})).data
     const run = (await post(`/api/v1/conversations/${conversation}/messages`,{task_id:task.id,text:title})).data
