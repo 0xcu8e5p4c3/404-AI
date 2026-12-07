@@ -89,7 +89,7 @@ function drawOffice(scene:Scene){
   lamp(point(5.8,.2),point(9.4,.2))
   const board=iso(point(10.45,0),67)
   g.fillStyle(0x86dfce,.8).fillCircle(board.x-60,board.y,3)
-  scene.add.text(board.x-52,board.y-8,'MAJELIS AI',{fontFamily:'monospace',fontSize:'13px',fontStyle:'bold',color:'#ffffff'}).setDepth(-9)
+  scene.add.text(board.x-52,board.y-8,'404 AI',{fontFamily:'monospace',fontSize:'13px',fontStyle:'bold',color:'#ffffff'}).setDepth(-9)
   for(const {x,y} of desks){
     block(scene,x-.74,y-.47,.13,.13,22,0x78656a,0x473c46,0x554654)
     block(scene,x-.74,y+.26,.13,.13,22,0x78656a,0x473c46,0x554654)

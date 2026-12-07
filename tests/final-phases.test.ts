@@ -85,7 +85,7 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
 
   const web=await app.inject('/office/')
   assert.equal(web.statusCode,200,web.body)
-  assert.match(web.body,/Majelis AI/)
+  assert.match(web.body,/404 AI/)
   assert.equal((await app.inject(prefix+'/office')).statusCode,401)
   const socket=await app.injectWS(prefix+'/events')
   const response=once(socket,'message')

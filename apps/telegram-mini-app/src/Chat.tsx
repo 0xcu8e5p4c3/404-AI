@@ -164,10 +164,10 @@ export default function Chat({
   const activeChannel=channels.find(c=>c.id===room)??channels[0]
 
   return (
-    <section className="chatroom-3col" aria-label="Majelis Chat 3-Kolom">
+    <section className="chatroom-3col" aria-label="404 AI Chat 3-Kolom">
       <aside className="chat-sidebar-left" aria-label="Kanal & Pekerjaan">
         <div className="sidebar-head">
-          <h2>Kanal Majelis</h2>
+          <h2>Kanal 404 AI</h2>
         </div>
         <div className="channel-list">
           {channels.map(ch=>(

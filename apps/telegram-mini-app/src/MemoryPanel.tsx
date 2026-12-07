@@ -151,7 +151,7 @@ export default function MemoryPanel({ token, project }: { token: string; project
 
       <section className="block">
         <h2>Room Memory (Per Ruang Kerja)</h2>
-        <p>Konteks spesifik untuk masing-masing kanal Majelis AI.</p>
+        <p>Konteks spesifik untuk masing-masing kanal 404 AI.</p>
         <form onSubmit={saveRoom}>
           <label>
             Kanal / Ruang Kerja
