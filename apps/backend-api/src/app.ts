@@ -5,6 +5,7 @@ import { registerProfile } from './profile-routes.js'
 import { registerOrchestration } from './orchestration-routes.js'
 import { registerTrackA } from './track-a-routes.js'
 import { registerTrackB } from './track-b-routes.js'
+import { registerSkills } from './skills-routes.js'
 import { registerOfficeStatic } from './office-static.js'
 import Fastify, { LogController, type FastifyReply, type FastifyRequest } from 'fastify'
 import rateLimit from '@fastify/rate-limit'
@@ -242,5 +243,6 @@ export function buildApp(pool: pg.Pool, settings: Settings) {
   registerOrchestration(app, pool, settings.ownerId)
   registerTrackA(app, pool, settings.ownerId)
   registerTrackB(app, pool, settings.ownerId)
+  registerSkills(app, pool, settings.ownerId, settings.githubFetch ?? fetch)
   return app
 }
