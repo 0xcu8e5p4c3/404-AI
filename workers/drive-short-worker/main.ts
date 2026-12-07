@@ -4,8 +4,8 @@ import {assertScopedRole,createPool} from '../../apps/backend-api/src/database.j
 import {GoogleDrive} from '../../apps/backend-api/src/google-drive.js'
 import {GoogleOAuth} from '../../apps/backend-api/src/google-oauth.js'
 import {readProfileSecret} from '../../apps/backend-api/src/profile-secrets.js'
-import {OpenRouterProvider} from '../ai-worker/provider.js'
-import {DriveShortEngine,freeModel} from './engine.js'
+import {MuseProvider} from '../ai-worker/provider.js'
+import {DriveShortEngine,museModel} from './engine.js'
 import {transcribeShort} from './transcribe.js'
 
 const bool=z.enum(['true','false']).transform(value=>value==='true')
@@ -19,8 +19,9 @@ const result=z.object({
   DRIVE_SHORT_YOUTUBE_MADE_FOR_KIDS:bool.optional(),DRIVE_SHORT_YOUTUBE_SYNTHETIC_MEDIA:bool.optional(),
   DRIVE_CLIENT_ID:z.string().trim().optional(),DRIVE_CLIENT_SECRET:z.string().trim().optional(),DRIVE_REDIRECT_URI:z.url(),
   DRIVE_ENCRYPTION_KEY:z.string().regex(/^[a-f0-9]{64}$/i),
-  DRIVE_SHORT_OPENROUTER_MODEL:freeModel.default('openrouter/free'),
-  OPENROUTER_API_KEY:z.string().trim().optional(),
+  DRIVE_SHORT_MUSE_MODEL:museModel.default('muse-spark-1.3'),
+  MUSE_API_KEY:z.string().trim().optional(),
+  MODEL_API_KEY:z.string().trim().optional(),
   PROFILE_ENCRYPTION_KEY:z.string().regex(/^(?:[a-f0-9]{64})?$/i).optional(),
   WHISPER_CLI:z.string().min(1).default('whisper-cli'),WHISPER_MODEL_PATH:z.string().min(1),
 }).safeParse(process.env)
@@ -48,9 +49,9 @@ try{
     async()=>new GoogleDrive(await oauth.access(actor)),{
       transcribe:(video,signal)=>transcribeShort(video,env.WHISPER_CLI,env.WHISPER_MODEL_PATH,signal),
       provider:async()=>{
-        const key=await readProfileSecret(pool,actor,'openrouter',env.PROFILE_ENCRYPTION_KEY||undefined)??env.OPENROUTER_API_KEY
-        if(!key)throw new Error('OPENROUTER_KEY_REQUIRED')
-        return new OpenRouterProvider(env.DRIVE_SHORT_OPENROUTER_MODEL,key)
+        const key=await readProfileSecret(pool,actor,'muse',env.PROFILE_ENCRYPTION_KEY||undefined)??env.MUSE_API_KEY??env.MODEL_API_KEY
+        if(!key)throw new Error('MUSE_KEY_REQUIRED')
+        return new MuseProvider(env.DRIVE_SHORT_MUSE_MODEL,key)
       },
     })
   let nextScan=0

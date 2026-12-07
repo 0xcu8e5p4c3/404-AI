@@ -55,8 +55,8 @@ test('Majelis AI Phase 1: 12-agent roster, roles, types, and isolated API key ma
   assert.equal(MAJELIS_AGENT_BY_SLUG.get('darma')?.role, 'Quality Control')
 })
 
-test('Majelis AI Phase 1: credential schema accepts gemini and API_KEY_MUSE_01..10', () => {
-  assert.equal(providerName.parse('gemini'), 'gemini')
+test('Majelis AI Phase 1: credential schema accepts muse and API_KEY_MUSE_01..10', () => {
+  assert.equal(providerName.parse('muse'), 'muse')
   for (const provider of LLM_AGENT_CREDENTIAL_PROVIDERS) {
     assert.equal(providerName.parse(provider), provider)
   }

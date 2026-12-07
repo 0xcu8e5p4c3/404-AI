@@ -34,6 +34,11 @@ export interface DraftProvider {
   draft(input: Input, signal: AbortSignal): Promise<Draft>
 }
 
+// Satu-satunya provider LLM: Muse AI (Meta Model API).
+// Provider lama Gemini, OpenRouter, dan Anthropic (Claude) sudah dihapus.
+export const MUSE_API_BASE_URL = 'https://api.meta.ai/v1'
+export const MUSE_DEFAULT_MODEL = 'muse-spark-1.3'
+
 const count = z.number().int().nonnegative()
 const draftText = z.string().trim().min(1).max(16_000)
 
@@ -104,57 +109,7 @@ async function requestDraft(
   return response.json()
 }
 
-const geminiOutput = z.object({
-  candidates: z.array(
-    z.object({
-      content: z.object({
-        parts: z.array(z.object({ text: z.string().optional() })).min(1),
-      }),
-    }),
-  ).min(1),
-  usageMetadata: z
-    .object({
-      promptTokenCount: count.default(0),
-      candidatesTokenCount: count.default(0),
-    })
-    .optional(),
-})
-
-export class GeminiProvider implements DraftProvider {
-  readonly name = 'gemini'
-
-  constructor(readonly model: string, private apiKey: string, private request = fetch) {}
-
-  async draft(input: Input, signal: AbortSignal) {
-    const { system, messages } = prompt(input)
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.model)}:generateContent`
-    const response = await requestDraft(
-      this.request,
-      url,
-      { 'x-goog-api-key': this.apiKey },
-      {
-        systemInstruction: { parts: [{ text: system }] },
-        contents: messages.map(m => ({
-          role: m.role === 'assistant' ? 'model' : 'user',
-          parts: [{ text: m.content }],
-        })),
-        generationConfig: { maxOutputTokens: 2048 },
-      },
-      signal,
-    )
-    const data = geminiOutput.parse(response)
-    const text = draftText.parse(
-      data.candidates[0].content.parts.map(p => p.text ?? '').join(''),
-    )
-    return {
-      text,
-      inputTokens: data.usageMetadata?.promptTokenCount ?? 0,
-      outputTokens: data.usageMetadata?.candidatesTokenCount ?? 0,
-    }
-  }
-}
-
-const openRouterOutput = z.object({
+const museOutput = z.object({
   choices: z.array(
     z.object({
       finish_reason: z.literal('stop'),
@@ -164,8 +119,8 @@ const openRouterOutput = z.object({
   usage: z.object({ prompt_tokens: count, completion_tokens: count }),
 })
 
-export class OpenRouterProvider implements DraftProvider {
-  readonly name = 'openrouter'
+export class MuseProvider implements DraftProvider {
+  readonly name = 'muse'
 
   constructor(readonly model: string, private apiKey: string, private request = fetch) {}
 
@@ -173,7 +128,7 @@ export class OpenRouterProvider implements DraftProvider {
     const { system, messages } = prompt(input)
     const response = await requestDraft(
       this.request,
-      'https://openrouter.ai/api/v1/chat/completions',
+      `${MUSE_API_BASE_URL}/chat/completions`,
       { Authorization: `Bearer ${this.apiKey}` },
       {
         model: this.model,
@@ -183,42 +138,11 @@ export class OpenRouterProvider implements DraftProvider {
       },
       signal,
     )
-    const data = openRouterOutput.parse(response)
+    const data = museOutput.parse(response)
     return {
       text: data.choices[0].message.content,
       inputTokens: data.usage.prompt_tokens,
       outputTokens: data.usage.completion_tokens,
-    }
-  }
-}
-
-const anthropicOutput = z.object({
-  stop_reason: z.literal('end_turn'),
-  content: z.array(z.object({ type: z.string(), text: z.string().optional() })),
-  usage: z.object({ input_tokens: count, output_tokens: count }),
-})
-
-export class AnthropicProvider implements DraftProvider {
-  readonly name = 'anthropic'
-
-  constructor(readonly model: string, private apiKey: string, private request = fetch) {}
-
-  async draft(input: Input, signal: AbortSignal) {
-    const response = await requestDraft(
-      this.request,
-      'https://api.anthropic.com/v1/messages',
-      { 'x-api-key': this.apiKey, 'anthropic-version': '2023-06-01' },
-      { model: this.model, max_tokens: 1600, ...prompt(input) },
-      signal,
-    )
-    const data = anthropicOutput.parse(response)
-    const text = draftText.parse(
-      data.content.filter(block => block.type === 'text').map(block => block.text ?? '').join(''),
-    )
-    return {
-      text,
-      inputTokens: data.usage.input_tokens,
-      outputTokens: data.usage.output_tokens,
     }
   }
 }

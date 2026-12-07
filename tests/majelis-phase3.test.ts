@@ -25,8 +25,8 @@ test('Majelis AI Phase 3: runTrackAPipeline produces 5 distinct videos from 1 to
   let videoCounter = 0
 
   const mockProvider: DraftProvider = {
-    name: 'gemini',
-    model: 'gemini-2.5-flash',
+    name: 'muse',
+    model: 'muse-spark-1.3',
     async draft(input: Input) {
       seenHistories.push(input.history.length)
       const slug = input.employee.slug

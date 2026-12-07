@@ -1,4 +1,4 @@
-import {OpenRouterProvider} from '../workers/ai-worker/provider.js'
+import {MuseProvider} from '../workers/ai-worker/provider.js'
 import {readProfileSecret} from '../apps/backend-api/src/profile-secrets.js'
 import assert from 'node:assert/strict'
 import {createHash,createHmac,randomUUID} from 'node:crypto'
@@ -9,7 +9,7 @@ import {createPool,transaction} from '../apps/backend-api/src/database.js'
 import {GoogleDrive} from '../apps/backend-api/src/google-drive.js'
 import {Platforms} from '../workers/publishing-worker/platforms.js'
 import {EmployeeEngine} from '../workers/ai-worker/engine.js'
-import {DriveShortEngine,freeModel} from '../workers/drive-short-worker/engine.js'
+import {DriveShortEngine,museModel} from '../workers/drive-short-worker/engine.js'
 import {PublishingEngine} from '../workers/publishing-worker/engine.js'
 
 const dbUrl=process.env.TEST_DATABASE_URL
@@ -113,21 +113,14 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
     link:'https://github.com/owner/repo/blob/main/SKILL.md',
   },200)
   assert.equal(importedSkill.instructions,'Gunakan bahasa Indonesia yang jelas.')
-  assert.equal(profile.openrouter_model,null)
-  const openrouterKey='fixture-openrouter-key'
-  await request('/api/v1/profile/credentials/openrouter',{action:'save',api_key:openrouterKey},200)
-  const modelPath='/api/v1/profile/openrouter-model'
-  assert.deepEqual(await request(modelPath),{model:null})
-  await request(modelPath,{model:'openrouter/auto'},200)
-  assert.deepEqual(await request(modelPath),{model:'openrouter/auto'})
-  await request(modelPath,{model:'invalid model'},400)
-  assert.equal((await request('/api/v1/profile')).openrouter_model,'openrouter/auto')
-  assert.equal(await readProfileSecret(pool,actor,'openrouter',profileKey),openrouterKey)
-  await request(modelPath,{model:'google/gemma-3-27b-it:free'},200)
-  assert.equal((await request('/api/v1/profile')).openrouter_model,'google/gemma-3-27b-it:free')
-  await request(modelPath,{model:null},200)
-  assert.equal((await request('/api/v1/profile')).openrouter_model,null)
-  assert.equal(await readProfileSecret(pool,actor,'openrouter',profileKey),openrouterKey)
+  assert.equal((profile as Record<string,unknown>).openrouter_model,undefined)
+  const museKey='fixture-muse-key'
+  await request('/api/v1/profile/credentials/muse',{action:'save',api_key:museKey},200)
+  assert.equal(await readProfileSecret(pool,actor,'muse',profileKey),museKey)
+  await request('/api/v1/profile/credentials/muse',{action:'remove'},200)
+  assert.equal(await readProfileSecret(pool,actor,'muse',profileKey),undefined)
+  await request('/api/v1/profile/credentials/muse',{action:'save',api_key:museKey},200)
+  assert.equal(await readProfileSecret(pool,actor,'muse',profileKey),museKey)
   async function officeWorker(slug:string){
     const snapshot=await request(prefix+'/office')
     return snapshot.employees.find((employee:{slug:string})=>employee.slug===slug)
@@ -153,15 +146,15 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   const chatRun=await request('/api/v1/conversations/'+chat.id+'/messages',{mode:'chat',text:'Jawab satu kata: halo'})
   await request('/api/v1/conversations/'+chat.id+'/messages',{mode:'chat',text:'Pesan berikut'},409)
   let chatCalls=0
-  const openrouter=new OpenRouterProvider('fixture/model','fixture-key',async(raw,options)=>{
+  const muse=new MuseProvider('muse-spark-1.3','fixture-key',async(raw,options)=>{
     chatCalls++
-    assert.equal(String(raw),'https://openrouter.ai/api/v1/chat/completions')
+    assert.equal(String(raw),'https://api.meta.ai/v1/chat/completions')
     const payload=JSON.parse(String(options?.body))
     assert.match(payload.messages[0].content,/Majelis AI/)
     assert.equal(payload.messages.at(-1).content,'Jawab satu kata: halo')
     return Response.json({choices:[{finish_reason:'stop',message:{content:'Halo'}}],usage:{prompt_tokens:20,completion_tokens:1}})
   })
-  const chatWorker=new EmployeeEngine(pool,actor,{daily:3,monthly:3},openrouter)
+  const chatWorker=new EmployeeEngine(pool,actor,{daily:3,monthly:3},muse)
   assert.equal(await chatWorker.processOne(new AbortController().signal),true)
   const finish=await request('/api/v1/employee-runs/'+chatRun.id)
   assert.equal(finish.status,'completed')
@@ -214,7 +207,7 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   const seven=Array.from({length:7},(_,i)=>({date:`2026-12-${20+i}`,time:'09:30',title:`Topik jadwal ${i+1}`,brief:'Ringkasan'}))
   let answer:unknown=seven
   const scheduler=new EmployeeEngine(pool,actor,{daily:20,monthly:20},{
-    name:'openrouter',model:'fixture',
+    name:'muse',model:'muse-spark-1.3',
     async draft(){return {text:JSON.stringify(answer),inputTokens:10,outputTokens:10}},
   })
   const proposal=await request('/api/v1/calendar-proposals/generate',scope)
@@ -320,7 +313,7 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   await request('/api/v1/employees/'+gading.id+'/assignment',{project_id:project,enabled:true})
   const caption=await request(contentPath+'/caption/generate',{platform:'facebook'})
   const captionWorker=new EmployeeEngine(pool,actor,{daily:30,monthly:30},{
-    name:'openrouter',model:'fixture',draft:async input=>{
+    name:'muse',model:'muse-spark-1.3',draft:async input=>{
       assert.equal(input.employee.name,'Gading')
       assert.match(input.text,/Halo Nusantara/)
       return {text:'Caption uji untuk Facebook Reels',inputTokens:10,outputTokens:9}
@@ -349,15 +342,16 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
     pageRequests++
     return Response.json(url.searchParams.get('pageToken')?{files:[file]}:{nextPageToken:'next',files:[]})
   })
-  assert.equal(freeModel.safeParse('openrouter/auto').success,false)
-  assert.equal(freeModel.safeParse('openrouter/free').success,true)
-  assert.equal(freeModel.safeParse('google/example:free').success,true)
+  assert.equal(museModel.safeParse('openrouter/free').success,false)
+  assert.equal(museModel.safeParse('gemini-2.5-flash').success,false)
+  assert.equal(museModel.safeParse('muse-spark-1.3').success,true)
+  assert.equal(museModel.safeParse('muse-1.0').success,true)
   const ready=new DriveShortEngine(pool,actor,{project,channel,folder:'inbox',accounts:[account.id],
     youtube:{madeForKids:false,syntheticMedia:false}},async()=>inbox,{
     transcribe:async video=>{assert.deepEqual(video,mp4);return 'Transkrip video sudah siap.'},
-    provider:async()=>new OpenRouterProvider('openrouter/free','fixture-openrouter',async (_target,options)=>{
+    provider:async()=>new MuseProvider('muse-spark-1.3','fixture-muse',async (_target,options)=>{
       const query=JSON.parse(String(options?.body))
-      assert.equal(query.model,'openrouter/free')
+      assert.equal(query.model,'muse-spark-1.3')
       assert.match(JSON.stringify(query.messages),/Transkrip video sudah siap/)
       return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({
         title:'Video dari Drive',caption:'Caption dari transkrip video.',

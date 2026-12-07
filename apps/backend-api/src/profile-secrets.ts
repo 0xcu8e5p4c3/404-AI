@@ -6,9 +6,10 @@ import {transaction} from './database.js'
 export const providerName=z.enum([
   'github',
   'elevenlabs',
-  'openrouter',
-  'anthropic',
-  'gemini',
+  // Satu-satunya provider LLM: Muse AI. Provider lama 'openrouter',
+  // 'anthropic', dan 'gemini' sudah dihapus dari kode; ElevenLabs (TTS)
+  // dipertahankan karena bukan LLM.
+  'muse',
   'api_key_muse_01',
   'api_key_muse_02',
   'api_key_muse_03',
@@ -42,10 +43,4 @@ export async function readProfileSecret(pool:pg.Pool,actor:string,provider:Provi
   decipher.setAAD(aad(actor,provider))
   decipher.setAuthTag(bytes.subarray(12,28))
   return Buffer.concat([decipher.update(bytes.subarray(28)),decipher.final()]).toString('utf8')
-}
-
-export async function readOpenRouterModel(client:pg.PoolClient,actor:string){
-  const {rows}=await client.query<{model:string}>(
-    'select model from nexus.profile_openrouter_settings where user_id=$1',[actor])
-  return rows[0]?.model
 }
