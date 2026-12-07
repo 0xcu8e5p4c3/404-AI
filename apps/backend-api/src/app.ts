@@ -1,4 +1,6 @@
 import { registerManualTasks } from './manual-tasks.js'
+import { registerAutomation } from './automation-routes.js'
+import { registerSecurityHeaders } from './security.js'
 import { registerProfile } from './profile-routes.js'
 import { registerOrchestration } from './orchestration-routes.js'
 import { registerTrackA } from './track-a-routes.js'
@@ -48,7 +50,7 @@ const taskQuery = pagination.extend({ project_id: uuid })
 const actionBody = z.strictObject({ version: z.number().int().min(1) })
 const keyHeader = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/)
 
-type Settings = { botToken: string; ownerId: string; logger?: boolean; drive?: DriveSettings; driveFetch?: typeof fetch; telegram?: TelegramSettings; workflowToken?: string; calendarAutomation?: CalendarAutomation; profileKey?: string; githubFetch?: typeof fetch }
+type Settings = { botToken: string; ownerId: string; logger?: boolean; drive?: DriveSettings; driveFetch?: typeof fetch; telegram?: TelegramSettings; workflowToken?: string; schedulerToken?: string; calendarAutomation?: CalendarAutomation; profileKey?: string; githubFetch?: typeof fetch }
 type Work = (client: pg.PoolClient, actor: string) => Promise<unknown>
 
 function output(request: FastifyRequest, data: unknown, error: unknown = null) {
@@ -230,6 +232,8 @@ export function buildApp(pool: pg.Pool, settings: Settings) {
   registerContent(app, pool, settings.ownerId, settings.calendarAutomation)
   registerPublishing(app, pool, settings.ownerId)
   registerOperations(app, pool, settings.ownerId, settings.workflowToken)
+  registerSecurityHeaders(app)
+  registerAutomation(app, pool, settings.ownerId, settings.schedulerToken)
   app.register(websocket,{options:{maxPayload:1024}})
   app.register(async office=>registerOffice(office,pool,settings.ownerId,settings.telegram))
   registerEmployees(app, pool, settings.ownerId)

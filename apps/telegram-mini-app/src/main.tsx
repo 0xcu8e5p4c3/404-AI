@@ -7,13 +7,15 @@ import AgentsPanel from './AgentsPanel'
 import MemoryPanel from './MemoryPanel'
 import TrackAPanel from './TrackAPanel'
 import TrackBPanel from './TrackBPanel'
+import ProductionQueuePanel from './ProductionQueuePanel'
+import './style.majelis-phase6.css'
 import ManualTasks from './ManualTasks'
 import DriveShorts from './DriveShorts'
 import Calendar, {type RevisionTarget} from './Calendar'
 import { Profile, Skills } from './Profile'
 import './style.css'
 
-type Panel = 'Dashboard' | 'Majelis Chat' | 'AI Agents' | 'Track A' | 'Track B' | 'Pekerjaan' | 'Skill' | 'Memory' | 'Profil'
+type Panel = 'Dashboard' | 'Majelis Chat' | 'AI Agents' | 'Track A' | 'Track B' | 'Pekerjaan' | 'Production Queue' | 'Skill' | 'Memory' | 'Profil'
 const nav=[
   {label:'Dashboard',panel:'Dashboard',icon:'◫'},
   {label:'Majelis Chat',panel:'Majelis Chat',icon:'◌'},
@@ -21,6 +23,7 @@ const nav=[
   {label:'Track A',panel:'Track A',icon:'▤'},
   {label:'Track B',panel:'Track B',icon:'▥'},
   {label:'Pekerjaan',panel:'Pekerjaan',icon:'◷'},
+  {label:'Production Queue',panel:'Production Queue',icon:'▦'},
   {label:'Skill',panel:'Skill',icon:'◇'},
 ] as const
 
@@ -342,6 +345,7 @@ function App(){
               channelName={String(activeChannel?.name??'')} timezone={String(activeChannel?.timezone??'Asia/Jakarta')}
               onRevise={item=>{setRevisionTarget(item);setPanel('Majelis Chat');setError('')}}/>:<p>Buat channel melalui Profil untuk membuat kalender.</p>}
           </>}
+          {panel==='Production Queue'&&project&&<ProductionQueuePanel key={project} token={token} project={project}/>}
           {panel==='Profil'&&<details className="block"><summary>Kontrol project</summary><Form label="Simpan kontrol" send={async values=>{await submit(`/projects/${project}/control`,values);refresh()}}>
             <label>Tindakan<select name="action"><option value="pause">Jeda project</option><option value="resume">Lanjutkan project</option></select></label></Form>
             <Form label="Buat channel" send={async values=>{await submit(`/projects/${project}/channels`,values);refresh()}}><Field name="name" label="Nama channel"/></Form>

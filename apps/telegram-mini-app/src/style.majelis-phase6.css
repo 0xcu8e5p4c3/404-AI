@@ -1,0 +1,54 @@
+/* Majelis AI — Phase 6: tambahan CSS Production Queue.
+   File BARU. Tujuan repo: apps/telegram-mini-app/src/style.majelis-phase6.css
+   Di-import SETELAH style.css di main.tsx (lihat main.patch.md).
+   Hanya memakai token Grok Monochrome yang sudah ada di style.css:
+   background #000000, panel #0A0A0A / #111111 / #171717,
+   border #262626, teks #FFFFFF / #A3A3A3.
+   Tanpa warna aksen, gradient, glow, atau glassmorphism. */
+
+.queue-status {
+  display: inline-block;
+  padding: 2px 7px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  border-radius: 6px;
+  background: #171717;
+  border: 1px solid #262626;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.queue-row-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.monitoring-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.monitoring-grid > div {
+  background: #111111;
+  border: 1px solid #262626;
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.monitoring-grid small {
+  display: block;
+  color: #a3a3a3;
+  font-size: 11px;
+}
+
+.monitoring-grid strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 18px;
+  color: #ffffff;
+}

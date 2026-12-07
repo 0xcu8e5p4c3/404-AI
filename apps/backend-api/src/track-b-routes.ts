@@ -6,6 +6,7 @@ import { ApiError } from './database.js'
 import { ownerHttp } from './owner-http.js'
 import { MuseOrchestrator } from '../../../packages/agents/src/orchestrator.js'
 import { MockTikTokAffiliateAdapter, rankProducts } from '../../../packages/agents/src/product-research.js'
+import { resolveResearchAdapter } from '../../../packages/agents/src/tiktok-adapter.js'
 import { AgentEnvelopeSchema } from '../../../packages/schemas/src/index.js'
 
 const params = z.object({ id: z.uuid() })
@@ -21,7 +22,11 @@ const criteriaSchema = z.strictObject({
 export function registerTrackB(app: FastifyInstance, pool: pg.Pool, ownerId: string) {
   const http = ownerHttp(pool, ownerId)
   const muse = new MuseOrchestrator()
-  const researchAdapter = new MockTikTokAffiliateAdapter()
+  const researchAdapter = resolveResearchAdapter({
+    baseUrl: process.env.TIKTOK_AFFILIATE_API_BASE_URL,
+    accessToken: process.env.TIKTOK_AFFILIATE_ACCESS_TOKEN,
+    mock: new MockTikTokAffiliateAdapter(),
+  })
 
   app.post('/api/v1/projects/:id/track-b/research', (request, reply) => {
     const { id } = params.parse(request.params)

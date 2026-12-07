@@ -19,7 +19,8 @@
     "worker:ai": "node --env-file-if-exists=.env dist/workers/ai-worker/main.js",
     "worker:publish": "node --env-file-if-exists=.env dist/workers/publishing-worker/main.js",
     "build:office": "tsc -p apps/telegram-mini-app/tsconfig.json && vite build apps/telegram-mini-app --config apps/telegram-mini-app/vite.config.ts",
-    "worker:drive-shorts": "node --env-file-if-exists=.env dist/workers/drive-short-worker/main.js"
+    "worker:drive-shorts": "node --env-file-if-exists=.env dist/workers/drive-short-worker/main.js",
+    "worker:automation": "node --env-file-if-exists=.env dist/workers/automation-worker/main.js"
   },
   "dependencies": {
     "@fastify/rate-limit": "^10.3.0",
