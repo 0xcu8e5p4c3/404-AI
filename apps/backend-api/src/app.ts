@@ -1,5 +1,8 @@
 import { registerManualTasks } from './manual-tasks.js'
 import { registerProfile } from './profile-routes.js'
+import { registerOrchestration } from './orchestration-routes.js'
+import { registerTrackA } from './track-a-routes.js'
+import { registerTrackB } from './track-b-routes.js'
 import { registerOfficeStatic } from './office-static.js'
 import Fastify, { LogController, type FastifyReply, type FastifyRequest } from 'fastify'
 import rateLimit from '@fastify/rate-limit'
@@ -232,5 +235,8 @@ export function buildApp(pool: pg.Pool, settings: Settings) {
   registerEmployees(app, pool, settings.ownerId)
   registerManualTasks(app, pool, settings.ownerId)
   registerProfile(app,pool,settings.ownerId,settings.profileKey,settings.githubFetch)
+  registerOrchestration(app, pool, settings.ownerId)
+  registerTrackA(app, pool, settings.ownerId)
+  registerTrackB(app, pool, settings.ownerId)
   return app
 }

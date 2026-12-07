@@ -42,7 +42,7 @@ export function registerContent(app: FastifyInstance,pool: pg.Pool,ownerId: stri
           `select output from nexus.employee_runs where id=$1 and project_id=$2 and owner_id=$3 and status='completed'
            and input->>'purpose'='calendar' and input->>'channelId'=$4 and input->>'startDate'=$5`,
           [input.source_run_id,input.project_id,actor,input.channel_id,input.start_date])
-        if(!approved.rows[0]?.output)throw new ApiError(409,'DRAFT_NOT_APPROVED','Setujui draft Sasa untuk jadwal ini.')
+        if(!approved.rows[0]?.output)throw new ApiError(409,'DRAFT_NOT_APPROVED','Setujui draft Arya untuk jadwal ini.')
         try{entries=seven.parse(JSON.parse(approved.rows[0].output))}
         catch{throw new ApiError(422,'INVALID_DRAFT','Salin dan rapikan draft menjadi tujuh objek title dan brief.')}
       }
@@ -70,7 +70,7 @@ export function registerContent(app: FastifyInstance,pool: pg.Pool,ownerId: stri
     })
   })
   async function queueDraft(
-    client:pg.PoolClient,actor:string,project:string,channel:string,slug:'sasa'|'fajar'|'gilang',title:string,
+    client:pg.PoolClient,actor:string,project:string,channel:string,slug:'arya'|'rangga'|'gading',title:string,
     text:string,context:Record<string,string|number|undefined>,ownerMessage=text,
   ){
     const {rows}=await client.query<{id:string;name:string;role:string}>(
@@ -104,7 +104,7 @@ export function registerContent(app: FastifyInstance,pool: pg.Pool,ownerId: stri
         'select title from nexus.content_items where project_id=$1 and channel_id=$2 order by scheduled_date desc limit 25',
         [input.project_id,input.channel_id])
       const text=`Buat kalender tujuh hari mulai ${input.start_date}. Kembalikan hanya array JSON tujuh objek {"title":"...","brief":"..."}. Arahan: ${input.brief}. Hindari judul yang sudah dipakai: ${JSON.stringify(ideas.rows.map(it=>it.title))}.`
-      const run=await queueDraft(client,actor,input.project_id,input.channel_id,'sasa','Draft kalender tujuh hari',text,
+      const run=await queueDraft(client,actor,input.project_id,input.channel_id,'arya','Draft kalender tujuh hari',text,
         {purpose:'calendar',channelId:input.channel_id,startDate:input.start_date})
       await audit(client,actor,input.project_id,'content.plan_dispatched',run.id,request.id)
       return run
@@ -164,7 +164,7 @@ export function registerContent(app: FastifyInstance,pool: pg.Pool,ownerId: stri
         'select title from nexus.content_items where channel_id=$1 order by scheduled_date desc limit 25',[input.channel_id])
       const message='Tolong siapkan kalender konten untuk tujuh hari mulai '+input.start_date+'.'
       const text=`${message} Channel: ${channel.rows[0].name}. Zona waktu ${channel.rows[0].timezone}. Tentukan ide, ringkasan, dan jam lokal. Hindari judul ${JSON.stringify(ideas.rows.map(row=>row.title))}. Jawab hanya array JSON berisi tujuh objek {"date":"YYYY-MM-DD","time":"HH:mm","title":"...","brief":"..."}, satu per tanggal dari ${input.start_date} sampai ${dayOffset(input.start_date,6)}.`
-      return queueDraft(client,actor,input.project_id,input.channel_id,'sasa','Kalender bersama Sasa',text,
+      return queueDraft(client,actor,input.project_id,input.channel_id,'arya','Kalender bersama Arya',text,
         {purpose:'schedule_week',channelId:input.channel_id,startDate:input.start_date},message)
   }
   app.post('/api/v1/calendar-proposals/generate',(request,reply)=>{
@@ -214,7 +214,7 @@ export function registerContent(app: FastifyInstance,pool: pg.Pool,ownerId: stri
          where channel_id=$1 and id<>$2 and scheduled_date between $3::date-60 and $3::date+60 order by scheduled_date`,
         [previous.channel_id,id,current.date])
       const text=`Revisi tepat satu jadwal konten. Jadwal saat ini: ${JSON.stringify(current)}. Permintaan Owner: ${input.message}. Hindari tanggal yang sudah terisi: ${JSON.stringify(conflicts.rows.map(row=>row.date))}. Jawab hanya objek JSON {"date":"YYYY-MM-DD","time":"HH:mm","title":"...","brief":"..."}. Pertahankan bagian yang tidak diminta berubah.`
-      return queueDraft(client,actor,previous.project_id,previous.channel_id,'sasa','Revisi: '+current.title.slice(0,100),text,
+      return queueDraft(client,actor,previous.project_id,previous.channel_id,'arya','Revisi: '+current.title.slice(0,100),text,
         {purpose:'schedule_item',channelId:previous.channel_id,startDate:current.date,contentId:id,revision:current.revision},input.message)
     })
   })
@@ -235,7 +235,7 @@ export function registerContent(app: FastifyInstance,pool: pg.Pool,ownerId: stri
       const baseline=brief.split('\nUsulan sebelumnya:')[0]
       const text=`${baseline}\nUsulan sebelumnya: ${row.output??'belum tersedia'}. Perubahan dari Owner: ${input.message}. Terapkan perubahan ini dan pertahankan bentuk JSON yang diminta.`
       await decideEmployeeApproval(client,actor,row.approval_id,{decision:'rejected',reason:'Owner meminta revisi'},request.id,true)
-      return queueDraft(client,actor,row.project_id,channelId,'sasa','Revisi usulan kalender',text,
+      return queueDraft(client,actor,row.project_id,channelId,'arya','Revisi usulan kalender',text,
         {purpose,channelId,startDate,contentId,revision},input.message)
     })
   })
@@ -379,7 +379,7 @@ export function registerContent(app: FastifyInstance,pool: pg.Pool,ownerId: stri
         throw new ApiError(409,'SCRIPT_APPROVAL_REQUIRED','Setujui naskah terbaru sebelum membuat caption.')
       }
       const text=`Buat caption Bahasa Indonesia untuk ${platform} dari naskah ini. Jawab hanya dengan teks caption, maksimal 2200 karakter. Hindari klaim yang tidak ada di naskah. Naskah: ${JSON.stringify(latest.script)}`
-      return queueDraft(client,actor,current.project_id,current.channel_id,'gilang','Draft caption',text,
+      return queueDraft(client,actor,current.project_id,current.channel_id,'gading','Draft caption',text,
         {purpose:'caption',contentId:id,revision:current.revision,platform,scriptVersion:latest.version},'Buat draft caption untuk '+platform)
     })
   })
@@ -393,8 +393,8 @@ export function registerContent(app: FastifyInstance,pool: pg.Pool,ownerId: stri
       if(current.plan_state!=='approved')throw new ApiError(409,'CONTENT_NOT_READY','Setujui kalender terlebih dahulu.')
       const detail=await client.query<{title:string;brief:string}>('select title,brief from nexus.content_items where id=$1',[id])
       const story=detail.rows[0]
-      const text=`Tulis naskah, hook, CTA, dan storyboard 30–60 detik. Kembalikan JSON {"script":"...", "scene":{"schemaVersion":1,"scriptVersion":"draft","voiceId":${JSON.stringify(input.voice_id)},"watermark":"404 AI","scenes":[{"id":"pembuka","durationFrames":900,"narration":"...","background":"#243151"}]}}. Pakai 900–1800 frame total. Judul: ${story.title}. Brief: ${story.brief}.`
-      const run=await queueDraft(client,actor,current.project_id,current.channel_id,'fajar','Draft naskah dan storyboard',text,
+      const text=`Tulis naskah, hook, CTA, dan storyboard 30–60 detik. Kembalikan JSON {"script":"...", "scene":{"schemaVersion":1,"scriptVersion":"draft","voiceId":${JSON.stringify(input.voice_id)},"watermark":"Majelis AI","scenes":[{"id":"pembuka","durationFrames":900,"narration":"...","background":"#243151"}]}}. Pakai 900–1800 frame total. Judul: ${story.title}. Brief: ${story.brief}.`
+      const run=await queueDraft(client,actor,current.project_id,current.channel_id,'rangga','Draft naskah dan storyboard',text,
         {purpose:'script',contentId:id,revision:current.revision})
       await audit(client,actor,current.project_id,'content.script_dispatched',run.id,request.id)
       return run
@@ -418,7 +418,7 @@ export function registerContent(app: FastifyInstance,pool: pg.Pool,ownerId: stri
         const run=result.rows[0]
         const pendingApproval=input.approve_draft&&run?.status==='awaiting_approval'?run.approval_id:null
         if(!run?.output||(run.status!=='completed'&&!pendingApproval)){
-          throw new ApiError(409,'DRAFT_NOT_APPROVED','Setujui draft Fajar untuk revisi ini.')
+          throw new ApiError(409,'DRAFT_NOT_APPROVED','Setujui draft Rangga untuk revisi ini.')
         }
         const existing=await client.query('select * from nexus.script_versions where content_id=$1 and source_run_id=$2',
           [id,input.source_run_id])

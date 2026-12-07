@@ -83,16 +83,16 @@ export default function ContentProduction({token,project,channel,item,onClose}:{
       <legend>Produksi konten</legend>
       <h3>Naskah dan storyboard</h3>
       <form onSubmit={event=>submit(event,async()=>{
-        await assign('fajar')
+        await assign('rangga')
         await api(path+'/scripts/generate',token,{voice_id:voice})
-      },'Draft Fajar masuk antrean.')}>
+      },'Draft Rangga masuk antrean.')}>
         <label>ID suara ElevenLabs<input value={voice} onChange={event=>setVoice(event.target.value)}
           required maxLength={80} pattern="[A-Za-z0-9_\\-]+"/></label>
-        <button disabled={isPending(scriptDraft)||!!scriptDraft?.approval_id}>Minta draft ke Fajar</button>
+        <button disabled={isPending(scriptDraft)||!!scriptDraft?.approval_id}>Minta draft ke Rangga</button>
       </form>
       {scriptDraft&&<details open={scriptDraft.status==='awaiting_approval'}>
-        <summary>Draft Fajar · {scriptDraft.status}</summary>
-        {scriptDraft.output&&<textarea readOnly rows={5} value={scriptDraft.output} aria-label="Draft Fajar"/>}
+        <summary>Draft Rangga · {scriptDraft.status}</summary>
+        {scriptDraft.output&&<textarea readOnly rows={5} value={scriptDraft.output} aria-label="Draft Rangga"/>}
         {scriptDraft.review_reason&&<p>{scriptDraft.review_reason}</p>}
         {scriptDraft.approval_id&&<button type="button" className="secondary"
           onClick={()=>void run(()=>decide(scriptDraft,'rejected'),'Draft ditolak.')}>Tolak draft</button>}
@@ -171,10 +171,10 @@ export default function ContentProduction({token,project,channel,item,onClose}:{
         {accounts.map(entry=><option key={entry.id} value={entry.id}>{entry.label} · {platforms[entry.platform]}</option>)}
       </select></label>
       {account&&script?.approved_at&&<button type="button" disabled={isPending(captionDraft)||!!captionDraft?.approval_id}
-        onClick={()=>void run(async()=>{await assign('gilang');await api(path+'/caption/generate',token,{platform:account.platform})},
-          'Draft Gilang masuk antrean.')}>Minta caption ke Gilang</button>}
+        onClick={()=>void run(async()=>{await assign('gading');await api(path+'/caption/generate',token,{platform:account.platform})},
+          'Draft Gading masuk antrean.')}>Minta caption ke Gading</button>}
       {captionDraft&&<details open={captionDraft.status==='awaiting_approval'}>
-        <summary>Draft Gilang · {captionDraft.status}</summary>
+        <summary>Draft Gading · {captionDraft.status}</summary>
         {captionDraft.review_reason&&<p>{captionDraft.review_reason}</p>}
         {captionDraft.output&&<textarea readOnly rows={4} value={captionDraft.output} aria-label="Draft caption"/>}
         {captionDraft.output&&captionDraft.output.length>2200&&<p>Caption melebihi 2200 karakter. Tolak draft atau isi caption manual.</p>}

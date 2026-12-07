@@ -5,6 +5,7 @@ import { getActor } from './auth.js'
 import { ApiError } from './database.js'
 import { GoogleDrive } from './google-drive.js'
 import { GoogleOAuth, type DriveSettings } from './google-oauth.js'
+import { buildMajelisDriveSegments, TRACK_A_EXPECTED_FILES, TRACK_B_EXPECTED_FILES } from './majelis-drive.js'
 import { Storage, uploadQuery } from './storage.js'
 
 declare module 'fastify' {
@@ -91,6 +92,24 @@ export function registerDrive(app: FastifyInstance, pool: pg.Pool, ownerId: stri
       if (!Buffer.isBuffer(request.body)) throw new ApiError(415, 'INVALID_FILE_TYPE', 'Gunakan application/octet-stream.')
       const result = await storage.save(actor, input, request.body, key, request.id)
       return reply.code(201).send(envelope(request.id, result))
+    })
+    routes.get('/api/v1/integrations/google-drive/majelis-structure', async request => {
+      const actor = await getActor(pool, request.headers.authorization, ownerId)
+      const query = z.object({
+        track: z.enum(['A', 'B']).default('A'),
+        date: z.iso.date().default(new Date().toISOString().slice(0, 10)),
+        leaf: z.string().trim().min(1).max(80).optional(),
+      }).parse(request.query)
+      const leafName = query.leaf ?? (query.track === 'A' ? 'Video_01' : 'Product_Name')
+      const segments = buildMajelisDriveSegments({ track: query.track, date: query.date, leafName })
+      const driveStatus = oauth ? await profileOperation(() => oauth.status(actor)) : { connected: false }
+      return envelope(request.id, {
+        track: query.track,
+        connected: driveStatus.connected,
+        segments,
+        path: segments.join('/'),
+        expected_files: query.track === 'A' ? TRACK_A_EXPECTED_FILES : TRACK_B_EXPECTED_FILES,
+      })
     })
     routes.get('/api/v1/media/:id', async request => {
       const actor = await getActor(pool, request.headers.authorization, ownerId)

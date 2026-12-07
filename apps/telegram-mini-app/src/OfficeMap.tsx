@@ -6,14 +6,18 @@ type Point={x:number;y:number}
 const point=(x:number,y:number):Point=>({x,y})
 const iso=({x,y}:Point,z=0)=>point(460+(x-y)*34,148+(x+y)*18-z)
 const desks=[
-  {slug:'arka',x:3,y:2,color:0x58c4a7,skin:0xe7ae8d,hair:0x252032},
-  {slug:'sasa',x:6,y:2,color:0xdb7d7e,skin:0xd89a75,hair:0x532d35},
-  {slug:'fajar',x:9,y:2,color:0x779fea,skin:0xe7b17e,hair:0x302637},
-  {slug:'dinda',x:3,y:6,color:0xa38beb,skin:0xc38768,hair:0x2c2530},
-  {slug:'rani',x:6,y:6,color:0xeab261,skin:0xf0ba95,hair:0x3e283f},
-  {slug:'naya',x:9,y:6,color:0x6bc3e3,skin:0xc98f71,hair:0x392a37},
-  {slug:'gilang',x:3,y:10,color:0xef925c,skin:0xe5a17c,hair:0x36252d},
-  {slug:'bima',x:6,y:10,color:0x75a4bb,skin:0xb47757,hair:0x252934},
+  {slug:'muse',x:2.3,y:2.2,color:0xd4d4d4,skin:0xe7ae8d,hair:0x252032},
+  {slug:'arya',x:4.8,y:2.2,color:0xb8b8b8,skin:0xd89a75,hair:0x532d35},
+  {slug:'danu',x:7.3,y:2.2,color:0x9e9e9e,skin:0xe7b17e,hair:0x302637},
+  {slug:'baskara',x:9.8,y:2.2,color:0x858585,skin:0xc38768,hair:0x2c2530},
+  {slug:'rangga',x:2.3,y:5.8,color:0xd4d4d4,skin:0xf0ba95,hair:0x3e283f},
+  {slug:'kael',x:4.8,y:5.8,color:0xb8b8b8,skin:0xc98f71,hair:0x392a37},
+  {slug:'nara',x:7.3,y:5.8,color:0x9e9e9e,skin:0xe5a17c,hair:0x36252d},
+  {slug:'bayu',x:9.8,y:5.8,color:0x858585,skin:0xb47757,hair:0x252934},
+  {slug:'tantra',x:2.3,y:9.4,color:0xe5e5e5,skin:0xd89a75,hair:0x1f1f1f},
+  {slug:'gading',x:4.8,y:9.4,color:0xa3a3a3,skin:0xe7ae8d,hair:0x2e2e2e},
+  {slug:'darma',x:7.3,y:9.4,color:0xcccccc,skin:0xc98f71,hair:0x252032},
+  {slug:'surya',x:9.8,y:9.4,color:0x737373,skin:0xe5a17c,hair:0x302637},
 ]
 const statusColor:Record<string,number>={idle:0x77d8b4,working:0x6ecbff,thinking:0xd8a7ff,
   waiting_approval:0xffbf73,rendering:0x67e0e7,offline:0x718399}
@@ -85,7 +89,7 @@ function drawOffice(scene:Scene){
   lamp(point(5.8,.2),point(9.4,.2))
   const board=iso(point(10.45,0),67)
   g.fillStyle(0x86dfce,.8).fillCircle(board.x-60,board.y,3)
-  scene.add.text(board.x-52,board.y-8,'404 AI',{fontFamily:'monospace',fontSize:'13px',fontStyle:'bold',color:'#bafbed'}).setDepth(-9)
+  scene.add.text(board.x-52,board.y-8,'MAJELIS AI',{fontFamily:'monospace',fontSize:'13px',fontStyle:'bold',color:'#ffffff'}).setDepth(-9)
   for(const {x,y} of desks){
     block(scene,x-.74,y-.47,.13,.13,22,0x78656a,0x473c46,0x554654)
     block(scene,x-.74,y+.26,.13,.13,22,0x78656a,0x473c46,0x554654)

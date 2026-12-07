@@ -1,7 +1,23 @@
 import {useEffect,useRef,useState,type FormEvent} from 'react'
 import {api,type Resource} from './api'
 
-const providers={drive:'Google Drive',elevenlabs:'ElevenLabs',openrouter:'OpenRouter',anthropic:'Claude (Anthropic)'} as const
+const providers={
+  gemini:'Gemini API (Prioritas)',
+  openrouter:'OpenRouter (Fallback)',
+  anthropic:'Claude (Anthropic Fallback)',
+  elevenlabs:'ElevenLabs (TTS)',
+  drive:'Google Drive',
+  api_key_muse_01:'API_KEY_MUSE_01 — Muse (Orchestrator)',
+  api_key_muse_02:'API_KEY_MUSE_02 — Arya (Planner)',
+  api_key_muse_03:'API_KEY_MUSE_03 — Danu (Analyst)',
+  api_key_muse_04:'API_KEY_MUSE_04 — Baskara (Strategist)',
+  api_key_muse_05:'API_KEY_MUSE_05 — Rangga (Scriptwriter)',
+  api_key_muse_06:'API_KEY_MUSE_06 — Kael (Copywriter)',
+  api_key_muse_07:'API_KEY_MUSE_07 — Nara (Creative Dir.)',
+  api_key_muse_08:'API_KEY_MUSE_08 — Bayu (Remotion Mapper)',
+  api_key_muse_09:'API_KEY_MUSE_09 — Gading (SEO)',
+  api_key_muse_10:'API_KEY_MUSE_10 — Darma (QC)',
+} as const
 type Provider=keyof typeof providers
 type KeyProvider=Exclude<Provider,'drive'>
 type ProfileData={telegram_id:string;storage_enabled:boolean;openrouter_model:string|null;credentials:{provider:KeyProvider}[]}
@@ -171,6 +187,26 @@ function DriveConnection({token}:{token:string}){
       <button type="button" className="secondary" disabled={busy} onClick={()=>void refresh()}>Perbarui status</button>
     </div>
     {url&&<p><a href={url} target="_blank" rel="noreferrer">Lanjutkan persetujuan di Google</a></p>}
+    <details className="block" style={{marginTop:12}}>
+      <summary>Struktur Folder Majelis AI (Surya)</summary>
+      <pre>{`Majelis AI/
+├── Track A - AI Animation/
+│   └── YYYY/MM-DD/
+│       └── Video_01 .. Video_05/
+│           ├── video.mp4
+│           ├── thumbnail.png
+│           ├── caption.txt
+│           └── metadata.json
+└── Track B - TikTok Affiliate/
+    └── YYYY/MM-DD/
+        └── Product_Name/
+            ├── video.mp4
+            ├── thumbnail.png
+            ├── caption.txt
+            ├── product_research.json
+            ├── script.txt
+            └── metadata.json`}</pre>
+    </details>
     {message&&<p role="status">{message}</p>}
   </div>
 }

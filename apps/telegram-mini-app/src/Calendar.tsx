@@ -58,12 +58,12 @@ export default function Calendar({token,project,channel,channelName,timezone,onR
     setBusy(true);setMessage('')
     try{
       const roster=await api<{id:string;slug:string;assigned:boolean;enabled:boolean}[]>(`/employees?project_id=${project}`,token)
-      const sasa=roster.find(row=>row.slug==='sasa'&&row.enabled)
-      if(!sasa)throw new Error('Sasa belum tersedia.')
-      if(!sasa.assigned)await api(`/employees/${sasa.id}/assignment`,token,{project_id:project,enabled:true})
+      const arya=roster.find(row=>row.slug==='arya'&&row.enabled)
+      if(!arya)throw new Error('Arya belum tersedia.')
+      if(!arya.assigned)await api(`/employees/${arya.id}/assignment`,token,{project_id:project,enabled:true})
       await api('/calendar-proposals/generate',token,{project_id:project,channel_id:channel,start_date:start})
       setReload(value=>value+1)
-    }catch(error){setMessage(error instanceof Error?error.message:'Sasa belum dapat membuat jadwal.')}
+    }catch(error){setMessage(error instanceof Error?error.message:'Arya belum dapat membuat jadwal.')}
     finally{setBusy(false)}
   }
 

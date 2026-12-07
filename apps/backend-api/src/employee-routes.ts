@@ -4,6 +4,9 @@ import { z } from 'zod'
 import { getActor } from './auth.js'
 import { audit, idempotent, projectForWrite, requireRow, taskEvent } from './core.js'
 import { ApiError, transaction } from './database.js'
+import { MAJELIS_AGENT_BY_SLUG, MAJELIS_AGENTS } from '../../../packages/agents/src/index.js'
+
+const majelisSlugs = MAJELIS_AGENTS.map(agent => agent.slug)
 
 const uuid = z.uuid()
 const params = z.object({ id: uuid })
@@ -28,15 +31,48 @@ export function registerEmployees(app: FastifyInstance, pool: pg.Pool, ownerId: 
     const actor = await actorFor(request)
     return envelope(request,await transaction(pool,client => work(client,actor),actor))
   }
+  app.get('/api/v1/agents', async request => {
+    await actorFor(request)
+    return envelope(request, MAJELIS_AGENTS.map(agent => ({
+      id: agent.id,
+      slug: agent.slug,
+      name: agent.name,
+      role: agent.role,
+      type: agent.type,
+      api_key_env: agent.apiKeyEnv,
+      credential_provider: agent.credentialProvider,
+      tracks: agent.tracks,
+      output_contract: agent.outputContract,
+      persona: agent.persona,
+      responsibilities: agent.responsibilities,
+      sort_order: agent.sortOrder,
+    })))
+  })
   app.get('/api/v1/employees', request => {
     const { project_id } = project.parse(request.query)
     return read(request, async client => {
       await requireRow(client,'select id from nexus.projects where id=$1',[project_id])
-      const { rows } = await client.query(
+      const { rows } = await client.query<{
+        id:string;slug:string;name:string;role:string;enabled:boolean;assigned:boolean;permissions:string[]
+      }>(
         `select e.id,e.slug,e.name,e.role,e.enabled,coalesce(a.enabled,false) assigned,
          coalesce(a.permissions,array[]::text[]) permissions
-         from nexus.employees e left join nexus.employee_assignments a on a.employee_id=e.id and a.project_id=$1 order by e.slug`,[project_id])
-      return rows
+         from nexus.employees e left join nexus.employee_assignments a on a.employee_id=e.id and a.project_id=$1
+         where e.slug = any($2::text[])
+         order by array_position($2::text[], e.slug)`,[project_id, majelisSlugs])
+      return rows.map(row => {
+        const meta = MAJELIS_AGENT_BY_SLUG.get(row.slug)
+        return {
+          ...row,
+          type: meta?.type ?? 'llm',
+          tracks: meta?.tracks ?? ['SHARED'],
+          output_contract: meta?.outputContract ?? 'JSON',
+          persona: meta?.persona ?? '',
+          responsibilities: meta?.responsibilities ?? [],
+          api_key_env: meta?.apiKeyEnv ?? null,
+          sort_order: meta?.sortOrder ?? 99,
+        }
+      })
     })
   })
   app.post('/api/v1/employees/:id/assignment', (request,reply) => {

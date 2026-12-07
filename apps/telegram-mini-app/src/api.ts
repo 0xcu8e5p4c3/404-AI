@@ -1,5 +1,14 @@
 export type Resource = Record<string,unknown> & {id:string}
-export type Employee = {id:string;slug:string;name:string;role:string;status:string;task_id:string|null;task_title:string|null}
+export type AgentStatus = 'ONLINE' | 'THINKING' | 'WORKING' | 'REVIEWING' | 'RENDERING' | 'IDLE' | 'ERROR'
+export type Employee = {
+  id:string;slug:string;name:string;role:string;status:string;task_id:string|null;task_title:string|null;
+  agent_type?:'llm'|'deterministic';agent_status?:AgentStatus;tracks?:string[];output_contract?:string;sort_order?:number
+}
+export type AgentCatalogItem = {
+  id:number;slug:string;name:string;role:string;type:'llm'|'deterministic';
+  api_key_env:string|null;credential_provider:string|null;tracks:string[];
+  output_contract:string;persona:string;responsibilities:string[];sort_order:number
+}
 export type Snapshot = {project:{id:string;name:string;paused_at:string|null};employees:Employee[];
   renders:{id:string;state:string;progress:number}[];activity:{id:string;event_type:string;created_at:string}[]}
 declare global {

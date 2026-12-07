@@ -7,6 +7,20 @@ import { audit, projectForWrite, requireRow, taskEvent } from './core.js'
 import { decideEmployeeApproval } from './employee-routes.js'
 import { ApiError, transaction } from './database.js'
 import { ownerHttp } from './owner-http.js'
+import { MAJELIS_AGENT_BY_SLUG, MAJELIS_AGENTS, type AgentStatus } from '../../../packages/agents/src/index.js'
+
+const majelisSlugs = MAJELIS_AGENTS.map(agent => agent.slug)
+function toAgentStatus(raw: string): AgentStatus {
+  switch (raw) {
+    case 'rendering': return 'RENDERING'
+    case 'thinking': return 'THINKING'
+    case 'working': return 'WORKING'
+    case 'waiting_approval': return 'REVIEWING'
+    case 'offline': return 'IDLE'
+    case 'failed': return 'ERROR'
+    default: return 'ONLINE'
+  }
+}
 
 const uuid=z.uuid()
 const params=z.object({id:uuid})
@@ -22,9 +36,11 @@ export type TelegramSettings={secret:string; miniAppUrl?:string}
 async function snapshot(pool:pg.Pool,actor:string,project:string){
   return transaction(pool,async client=>{
     const current=await requireRow(client,'select id,name,paused_at from nexus.projects where id=$1',[project])
-    const employees=await client.query(
+    const employees=await client.query<{
+      id:string;slug:string;name:string;role:string;status:string;task_id:string|null;task_title:string|null
+    }>(
       `select e.id,e.slug,e.name,e.role,
-        case when e.slug='dinda' and render.id is not null then 'rendering'
+        case when e.slug='tantra' and render.id is not null then 'rendering'
         when not e.enabled or not coalesce(a.enabled,false) then 'offline'
         when run.status='queued' or (run.status='running' and run.lease_expires_at<=now()) then 'thinking'
         when run.status='running' then 'working'
@@ -38,9 +54,22 @@ async function snapshot(pool:pg.Pool,actor:string,project:string){
        ) run on true
        left join lateral (
         select id,progress from nexus.render_jobs
-        where e.slug='dinda' and project_id=$1 and state='running' and lease_expires_at>now()
+        where e.slug='tantra' and project_id=$1 and state='running' and lease_expires_at>now()
         order by updated_at desc,id limit 1
-       ) render on true order by e.slug`,[project])
+       ) render on true
+       where e.slug = any($2::text[])
+       order by array_position($2::text[], e.slug)`,[project,majelisSlugs])
+    const enrichedEmployees = employees.rows.map(row => {
+      const meta = MAJELIS_AGENT_BY_SLUG.get(row.slug)
+      return {
+        ...row,
+        agent_type: meta?.type ?? 'llm',
+        agent_status: toAgentStatus(row.status),
+        tracks: meta?.tracks ?? ['SHARED'],
+        output_contract: meta?.outputContract ?? 'JSON',
+        sort_order: meta?.sortOrder ?? 99,
+      }
+    })
     const renders=await client.query(
       `select id,
         case when state='running' and lease_expires_at<=now() then 'queued' else state end state,
@@ -48,7 +77,7 @@ async function snapshot(pool:pg.Pool,actor:string,project:string){
        from nexus.render_jobs where project_id=$1 and state in ('queued','running') order by created_at limit 20`,[project])
     const activity=await client.query(
       'select id,event_type,resource_id,created_at from nexus.notifications where project_id=$1 order by created_at desc limit 15',[project])
-    return {project:current,employees:employees.rows,renders:renders.rows,activity:activity.rows}
+    return {project:current,employees:enrichedEmployees,renders:renders.rows,activity:activity.rows}
   },actor)
 }
 

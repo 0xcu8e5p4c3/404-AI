@@ -3,7 +3,23 @@ import type pg from 'pg'
 import {z} from 'zod'
 import {transaction} from './database.js'
 
-export const providerName=z.enum(['github','elevenlabs','openrouter','anthropic'])
+export const providerName=z.enum([
+  'github',
+  'elevenlabs',
+  'openrouter',
+  'anthropic',
+  'gemini',
+  'api_key_muse_01',
+  'api_key_muse_02',
+  'api_key_muse_03',
+  'api_key_muse_04',
+  'api_key_muse_05',
+  'api_key_muse_06',
+  'api_key_muse_07',
+  'api_key_muse_08',
+  'api_key_muse_09',
+  'api_key_muse_10',
+])
 type Provider=z.infer<typeof providerName>
 
 function aad(actor:string,provider:Provider){

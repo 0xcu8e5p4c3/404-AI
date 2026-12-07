@@ -186,4 +186,39 @@ export class GoogleDrive {
     if (recovered) return verified(recovered)
     throw failure('DRIVE_UPLOAD_INCOMPLETE')
   }
+
+  async findFolder(name: string, parentId?: string): Promise<Metadata | null> {
+    const escaped = name.replace(/\\/g, '\\\\').replace(/'/g, "\\'")
+    const parentClause = parentId ? ` and '${parentId}' in parents` : ''
+    const url = new URL(drive + '/files')
+    url.search = new URLSearchParams({
+      q: `name = '${escaped}' and mimeType = '${folderMime}' and trashed = false${parentClause}`,
+      fields: `files(${fields})`,
+      pageSize: '1',
+      supportsAllDrives: 'true',
+      includeItemsFromAllDrives: 'true',
+    }).toString()
+    const response = await this.retry(url.href)
+    if (!response.ok) throw failure()
+    const parsed = z.object({ files: z.array(fileSchema) }).safeParse(await response.json().catch(() => null))
+    if (!parsed.success) throw failure()
+    return parsed.data.files[0] ?? null
+  }
+
+  async listFolderFiles(folderId: string): Promise<Metadata[]> {
+    if (!/^[A-Za-z0-9_-]{1,200}$/.test(folderId)) throw failure('INVALID_DRIVE_FOLDER')
+    const url = new URL(drive + '/files')
+    url.search = new URLSearchParams({
+      q: `'${folderId}' in parents and trashed = false`,
+      fields: `files(${fields})`,
+      pageSize: '100',
+      supportsAllDrives: 'true',
+      includeItemsFromAllDrives: 'true',
+    }).toString()
+    const response = await this.retry(url.href)
+    if (!response.ok) throw failure()
+    const parsed = z.object({ files: z.array(fileSchema) }).safeParse(await response.json().catch(() => null))
+    if (!parsed.success) throw failure()
+    return parsed.data.files
+  }
 }

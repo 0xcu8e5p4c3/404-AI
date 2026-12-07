@@ -11,7 +11,13 @@ type Run = {
 type Budget = { daily: number; monthly: number }
 
 export class EmployeeEngine {
-  constructor(private pool: pg.Pool, private actor: string, private budget: Budget, private provider?: DraftProvider) {}
+  constructor(
+    private pool: pg.Pool,
+    private actor: string,
+    private budget: Budget,
+    private provider?: DraftProvider,
+    private resolveAgentProvider?: (slugOrRole: string) => Promise<DraftProvider | undefined>,
+  ) {}
 
   async processOne(signal: AbortSignal) {
     const work = await transaction(this.pool, async client => {
@@ -39,8 +45,11 @@ export class EmployeeEngine {
         `select 1 from nexus.employee_assignments a join nexus.employees e on e.id=a.employee_id
          where a.project_id=$1 and a.employee_id=$2 and a.enabled and e.enabled and 'draft'=any(a.permissions)`,
         [run.project_id,run.employee_id])
-      const eligibleProvider = run.input.purpose === 'chat' && this.provider?.name !== 'openrouter' ? undefined : this.provider
-      const provider = assignment.rowCount ? routeProvider(run.input.employee.role,eligibleProvider) : undefined
+      const agentKey = run.input.employee.slug ?? run.input.employee.role
+      const baseProvider = this.resolveAgentProvider
+        ? (await this.resolveAgentProvider(agentKey)) ?? this.provider
+        : this.provider
+      const provider = assignment.rowCount ? routeProvider(agentKey, baseProvider) : undefined
       let reason = assignment.rowCount ? 'NO_PROVIDER' : 'EMPLOYEE_DISABLED'
       if (provider) {
         const { rows:usage } = await client.query<{daily:number;monthly:number}>(

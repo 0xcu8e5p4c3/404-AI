@@ -6,14 +6,18 @@ import {ApiError} from './database.js'
 import {ownerHttp} from './owner-http.js'
 
 const templates=[
-  {slug:'arka',title:'Rencana kerja satu video',command:'Tentukan jalur produksi atau video siap tayang dari Drive. Buat daftar tahap, penanggung jawab, tenggat, dan kriteria selesai hingga terbit.'},
-  {slug:'sasa',title:'Jadwal tayang tujuh hari',command:'Susun jadwal tujuh hari berisi topik, platform tujuan, jam tayang lokal, dan pesan utama setiap video.'},
-  {slug:'fajar',title:'Naskah dan opsi teks cover',command:'Tulis naskah atau ringkas isi dari transkrip aktual. Sertakan dua opsi teks cover, maksimal lima kata tiap opsi.'},
-  {slug:'dinda',title:'Video final dan pilihan frame',command:'Serahkan MP4 final dan tiga timestamp adegan yang tajam serta mewakili isi video sebagai bahan cover untuk Gilang.'},
-  {slug:'rani',title:'Transkrip yang sudah diperiksa',command:'Cocokkan transkrip dengan audio, koreksi nama, angka, dan istilah penting, lalu serahkan versi final ke Gilang sebagai bahan caption.'},
-  {slug:'naya',title:'Review video, caption, dan cover',command:'Tinjau video, caption, dan cover di ukuran layar ponsel. Catat lulus atau perlu revisi dengan alasan dan timestamp jika terkait adegan.'},
-  {slug:'gilang',title:'Thumbnail, caption, dan publikasi',command:'Buat dua kandidat cover vertikal dari frame pilihan Dinda. Susun judul dan caption dari transkrip Rani, serahkan untuk review Naya, lalu terapkan cover pilihan sesuai opsi platform tujuan.'},
-  {slug:'bima',title:'Catatan hasil publikasi',command:'Catat cover terpilih, timestamp frame, keputusan Naya, dan status serta tautan tayangan untuk setiap platform.'},
+  {slug:'muse',title:'Koordinasi & arah produksi',command:'Terima perintah pemilik, tentukan Track A atau Track B, isolasi konteks tiap agent, dan pantau pipeline hingga laporan akhir.'},
+  {slug:'arya',title:'Rencana produksi & jadwal',command:'Pecah pekerjaan menjadi tahapan produksi, susun urutan pipeline, prioritas, dan Definition of Done.'},
+  {slug:'danu',title:'Riset tren & data pasar',command:'Riset kata kunci, tren konten, data produk TikTok Affiliate, komisi, kompetitor, dan buat ranking produk.'},
+  {slug:'baskara',title:'Analisis bisnis & risiko',command:'Evaluasi margin, harga, komisi, risiko promosi, dan kepatuhan klaim produk affiliate.'},
+  {slug:'rangga',title:'Naskah 5 variasi cerita Track A',command:'Buat 5 cerita berbeda berdurasi 30-60 detik lengkap dengan narasi, voice-over, karakter, dan konflik.'},
+  {slug:'kael',title:'Hook 3 detik & copywriting affiliate',command:'Susun hook 3 detik pertama, naskah promosi persuasif, dan CTA yang jelas tanpa klaim menyesatkan.'},
+  {slug:'nara',title:'Konsep visual & storyboard',command:'Buat konsep visual, desain karakter 2D/3D, komposisi kamera, pencahayaan, storyboard, dan prompt gambar.'},
+  {slug:'bayu',title:'Pemetaan Remotion Props JSON',command:'Terjemahkan storyboard menjadi Remotion Props JSON tervalidasi untuk template statis tanpa menulis kode React dari nol.'},
+  {slug:'tantra',title:'Render MP4, TTS & thumbnail',command:'Jalankan TTS, proses aset, render Remotion CLI 1080x1920 30fps, validasi MP4, dan hasilkan thumbnail.'},
+  {slug:'gading',title:'SEO, judul, caption & hashtag',command:'Buat judul, deskripsi, caption, dan hashtag teroptimasi untuk YouTube Shorts, Reels, dan TikTok dalam format TXT.'},
+  {slug:'darma',title:'Quality Control & keputusan',command:'Periksa kesesuaian video, audio, subtitle, durasi, thumbnail, metadata, dan klaim produk; putuskan LULUS atau REVISI.'},
+  {slug:'surya',title:'Upload Google Drive & notifikasi',command:'Buat folder Track A/Track B di Google Drive, unggah seluruh aset, verifikasi upload, dan kirim laporan ke Telegram.'},
 ]
 
 const scope=z.object({id:z.uuid(),channel:z.uuid()})
