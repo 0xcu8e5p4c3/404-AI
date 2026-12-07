@@ -15,10 +15,10 @@ import Calendar, {type RevisionTarget} from './Calendar'
 import { Profile, Skills } from './Profile'
 import './style.css'
 
-type Panel = 'Dashboard' | 'Majelis Chat' | 'AI Agents' | 'Track A' | 'Track B' | 'Pekerjaan' | 'Production Queue' | 'Skill' | 'Memory' | 'Profil'
+type Panel = 'Dashboard' | '404 AI Chat' | 'AI Agents' | 'Track A' | 'Track B' | 'Pekerjaan' | 'Production Queue' | 'Skill' | 'Memory' | 'Profil'
 const nav=[
   {label:'Dashboard',panel:'Dashboard',icon:'◫'},
-  {label:'Majelis Chat',panel:'Majelis Chat',icon:'◌'},
+  {label:'404 AI Chat',panel:'404 AI Chat',icon:'◌'},
   {label:'AI Agents',panel:'AI Agents',icon:'◈'},
   {label:'Track A',panel:'Track A',icon:'▤'},
   {label:'Track B',panel:'Track B',icon:'▥'},
@@ -58,9 +58,9 @@ function Block({title,children}:{title:string;children:ReactNode}){
   return <section className="block"><h2>{title}</h2>{children}</section>
 }
 function Opening(){
-  return <div className="opening" role="status" aria-label="Memuat Majelis AI">
+  return <div className="opening" role="status" aria-label="Memuat 404 AI">
     <div className="opening-mark" aria-hidden="true">
-      <span className="opening-corner"/><strong>MAJELIS</strong><span className="opening-ai">AI</span>
+      <span className="opening-corner"/><strong>404</strong><span className="opening-ai">AI</span>
     </div>
     <div className="opening-progress" aria-hidden="true"><span/></div>
   </div>
@@ -197,7 +197,7 @@ function App(){
     return()=>{current=false}
   },[token,project,reload])
   useEffect(()=>{
-    if(!token||!project||!['Dashboard','Majelis Chat','AI Agents'].includes(panel))return
+    if(!token||!project||!['Dashboard','404 AI Chat','AI Agents'].includes(panel))return
     let active=true
     let socket:WebSocket|undefined
     let retry=0
@@ -239,14 +239,14 @@ function App(){
 
   return <div className="shell">
     <header className="app-bar">
-      <span className="brand-wordmark" aria-label="Majelis AI">MAJELIS<span>AI</span></span>
+      <span className="brand-wordmark" aria-label="404 AI">404<span>AI</span></span>
       {token&&<div className="profile-menu" ref={profileMenu}>
         <button type="button" ref={profileTrigger} className="avatar-button" aria-label="Menu profil & pengaturan"
           aria-expanded={profileOpen} aria-controls="profile-actions" onClick={()=>setProfileOpen(value=>!value)}>
           <span aria-hidden="true" className="avatar-person"/>
         </button>
         {profileOpen&&<div className="profile-popover" id="profile-actions">
-          <strong>Owner · Majelis AI</strong>
+          <strong>Owner · 404 AI</strong>
           <button type="button" onClick={()=>{setPanel('Memory');setResult(null);setError('');setProfileOpen(false);profileTrigger.current?.focus()}}>
             Memory (Core & Room)
           </button>
@@ -260,32 +260,32 @@ function App(){
       <header className="top">
         <div>
           <p>Autonomous Multi-Agent Content Production House</p>
-          <h1>{token?panel==='Dashboard'?'Virtual Office · 12 Agents':panel:'Majelis AI'}</h1>
+          <h1>{token?panel==='Dashboard'?'Virtual Office · 12 Agents':panel:'404 AI'}</h1>
         </div>
         {token&&<label className="selector">Project<select value={project} onChange={event=>setProject(event.target.value)}>
           <option value="">Pilih project</option>{projects.map(item=><option key={item.id} value={item.id}>{String(item.name)}</option>)}
         </select></label>}
       </header>
       {error&&<p className="error" role="alert">{error}</p>}
-      {!token?<section className="welcome"><span className="mark">MAJELIS AI</span>
-        <p>Buka Mini App dari bot Telegram Majelis AI untuk masuk sebagai Owner dan mengelola 12 AI Agent.</p></section>:<>
+      {!token?<section className="welcome"><span className="mark">404 AI</span>
+        <p>Buka Mini App dari bot Telegram 404 AI untuk masuk sebagai Owner dan mengelola 12 AI Agent.</p></section>:<>
         {panel==='Profil'&&<Profile token={token}/>}
         {panel==='Memory'&&project&&<MemoryPanel key={project} token={token} project={project}/>}
-        {panel==='Majelis Chat'&&project&&<Chat key={project} token={token} project={project}
+        {panel==='404 AI Chat'&&project&&<Chat key={project} token={token} project={project}
           liveEmployees={office?.employees??[]} initialAgentSlug={chatAgentSlug}
           revision={revisionTarget} onClearRevision={()=>setRevisionTarget(undefined)}/>}
         {panel==='AI Agents'&&project&&<AgentsPanel key={project} token={token} project={project}
           liveEmployees={office?.employees??[]}
-          onChatAgent={slug=>{setChatAgentSlug(slug);setRevisionTarget(undefined);setPanel('Majelis Chat')}}/>}
+          onChatAgent={slug=>{setChatAgentSlug(slug);setRevisionTarget(undefined);setPanel('404 AI Chat')}}/>}
         {panel==='Track A'&&(project?<TrackAPanel key={project} token={token} project={project}
-          onOpenChat={()=>{setChatAgentSlug('muse');setPanel('Majelis Chat')}}
+          onOpenChat={()=>{setChatAgentSlug('muse');setPanel('404 AI Chat')}}
           onOpenWork={()=>setPanel('Pekerjaan')}/>:<TrackOverview track="A"
-          onOpenChat={()=>{setChatAgentSlug('muse');setPanel('Majelis Chat')}}
+          onOpenChat={()=>{setChatAgentSlug('muse');setPanel('404 AI Chat')}}
           onOpenWork={()=>setPanel('Pekerjaan')}/>)}
         {panel==='Track B'&&(project?<TrackBPanel key={project} token={token} project={project}
-          onOpenChat={()=>{setChatAgentSlug('muse');setPanel('Majelis Chat')}}
+          onOpenChat={()=>{setChatAgentSlug('muse');setPanel('404 AI Chat')}}
           onOpenWork={()=>setPanel('Pekerjaan')}/>:<TrackOverview track="B"
-          onOpenChat={()=>{setChatAgentSlug('muse');setPanel('Majelis Chat')}}
+          onOpenChat={()=>{setChatAgentSlug('muse');setPanel('404 AI Chat')}}
           onOpenWork={()=>setPanel('Pekerjaan')}/>)}
         {panel==='Skill'&&project&&<Skills key={project} token={token} project={project}/>}
         {!project&&<Block title="Buat project"><Form label="Buat project" send={async values=>{await api('/projects',token,values);refresh()}}>
@@ -295,7 +295,7 @@ function App(){
           <section className="office-console" aria-label="Virtual Office 12 AI Agents">
             <div ref={stage} className={expanded?"office-stage is-expanded":"office-stage"}>
               <div className="office-toolbar">
-                <h2>Denah Produksi Majelis AI</h2>
+                <h2>Denah Produksi 404 AI</h2>
                 <div className="office-tools">
                 <button type="button" className="secondary motion-toggle" aria-pressed={motion}
                   onClick={()=>setMotion(value=>!value)}>{motion?'Jeda animasi':'Nyalakan animasi'}</button>
@@ -330,7 +330,7 @@ function App(){
           {selected&&<Block title={`${selected.name} — ${selected.role}`}>
             <p>Status: {selected.agent_status??statusLabel[selected.status]??selected.status} · Tipe: {selected.agent_type==='deterministic'?'Deterministic (Non-LLM)':'LLM Agent'}</p>
             {selected.task_title&&<p>Task aktif · {selected.task_title}</p>}
-            {selected.agent_type!=='deterministic'&&<button onClick={()=>{setChatAgentSlug(selected.slug);setRevisionTarget(undefined);setPanel('Majelis Chat')}}>Buka Majelis Chat</button>}
+            {selected.agent_type!=='deterministic'&&<button onClick={()=>{setChatAgentSlug(selected.slug);setRevisionTarget(undefined);setPanel('404 AI Chat')}}>Buka 404 AI Chat</button>}
           </Block>}
           {office?.renders.length? <Block title="Render aktif (Tantra)">{office.renders.map(item=><div className="progress" key={item.id}><span>{item.id.slice(0,8)} · {item.state}</span>
             <progress value={item.progress} max={100}/><span>{item.progress}%</span></div>)}</Block>:null}
@@ -343,7 +343,7 @@ function App(){
             {channel&&<DriveShorts key={channel} token={token} project={project} channel={channel}/>}
             {channel?<Calendar key={channel} token={token} project={project} channel={channel}
               channelName={String(activeChannel?.name??'')} timezone={String(activeChannel?.timezone??'Asia/Jakarta')}
-              onRevise={item=>{setRevisionTarget(item);setPanel('Majelis Chat');setError('')}}/>:<p>Buat channel melalui Profil untuk membuat kalender.</p>}
+              onRevise={item=>{setRevisionTarget(item);setPanel('404 AI Chat');setError('')}}/>:<p>Buat channel melalui Profil untuk membuat kalender.</p>}
           </>}
           {panel==='Production Queue'&&project&&<ProductionQueuePanel key={project} token={token} project={project}/>}
           {panel==='Profil'&&<details className="block"><summary>Kontrol project</summary><Form label="Simpan kontrol" send={async values=>{await submit(`/projects/${project}/control`,values);refresh()}}>

@@ -85,10 +85,10 @@ export default function AgentsPanel({
   })
 
   return (
-    <section className="agents-directory" aria-label="12 AI Agents Majelis AI">
+    <section className="agents-directory" aria-label="12 AI Agents 404 AI">
       <div className="block agents-header">
         <div>
-          <h2>12 AI Agents — Majelis AI</h2>
+          <h2>12 AI Agents — 404 AI</h2>
           <p>Koordinator utama: Muse · 10 LLM Agent terisolasi + 2 Deterministic Engineer</p>
         </div>
         <div className="track-filters" role="group" aria-label="Filter Track">
