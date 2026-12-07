@@ -6,10 +6,10 @@ import {transaction} from './database.js'
 export const providerName=z.enum([
   'github',
   'elevenlabs',
-  // Satu-satunya provider LLM: Muse AI. Provider lama 'openrouter',
-  // 'anthropic', dan 'gemini' sudah dihapus dari kode; ElevenLabs (TTS)
-  // dipertahankan karena bukan LLM.
-  'muse',
+  // Satu-satunya provider LLM: Muse AI, dengan SATU KEY PER PERAN
+  // (api_key_muse_01..10) — tidak ada lagi key bersama 'muse' (dihapus).
+  // Provider lama 'openrouter', 'anthropic', dan 'gemini' sudah dihapus
+  // dari kode; ElevenLabs (TTS) dipertahankan karena bukan LLM.
   'api_key_muse_01',
   'api_key_muse_02',
   'api_key_muse_03',

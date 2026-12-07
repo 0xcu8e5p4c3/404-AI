@@ -1,31 +1,11 @@
--- Muse-only provider: tambahkan 'muse' ke daftar provider yang diizinkan
--- di nexus.profile_credentials.
+-- KOREKSI ISOLASI KEY (PR #4): migrasi ini SENGAJA TIDAK MELAKUKAN APA-APA.
 --
--- Nilai lama 'openrouter', 'anthropic', dan 'gemini' SENGAJA TETAP ADA di
--- constraint ini: baris kredensial lama yang sudah tersimpan di produksi
--- tidak boleh membuat migrasi ini gagal. Kode sudah tidak pernah lagi
--- memakai provider lama itu — satu-satunya provider LLM adalah Muse AI
--- (Meta Model API, muse-spark-1.3), dengan key dari profile secret 'muse',
--- env MUSE_API_KEY / MODEL_API_KEY, atau kunci terisolasi API_KEY_MUSE_01..10.
--- ElevenLabs (TTS, bukan LLM) tetap dipertahankan.
-alter table nexus.profile_credentials drop constraint if exists profile_credentials_provider_check;
-alter table nexus.profile_credentials add constraint profile_credentials_provider_check check (
-  provider in (
-    'github',
-    'elevenlabs',
-    'muse',
-    'openrouter',
-    'anthropic',
-    'gemini',
-    'api_key_muse_01',
-    'api_key_muse_02',
-    'api_key_muse_03',
-    'api_key_muse_04',
-    'api_key_muse_05',
-    'api_key_muse_06',
-    'api_key_muse_07',
-    'api_key_muse_08',
-    'api_key_muse_09',
-    'api_key_muse_10'
-  )
-);
+-- Versi awal file ini menambahkan provider bersama 'muse' ke
+-- nexus.profile_credentials. Itu SALAH: setiap peran memakai key Muse
+-- terisolasinya sendiri (api_key_muse_01..10), tanpa satu key bersama.
+-- Daftar api_key_muse_01..10 itu SUDAH diizinkan oleh migrasi
+-- 020_majelis_agents.sql, jadi tidak ada perubahan constraint yang
+-- diperlukan di sini. File ini dipertahankan sebagai no-op agar nomor
+-- migrasi tetap berurutan dan agar salinan lama file ini di branch tidak
+-- tertinggal di GitHub (snapshot push tidak bisa menghapus file).
+select 1;

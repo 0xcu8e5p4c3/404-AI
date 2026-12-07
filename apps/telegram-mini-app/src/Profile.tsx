@@ -2,9 +2,11 @@ import {useEffect,useRef,useState,type FormEvent} from 'react'
 import {api,type Resource} from './api'
 
 const providers={
-  // Satu-satunya provider LLM: Muse AI. Provider lama Gemini, OpenRouter,
-  // dan Anthropic (Claude) sudah dihapus. ElevenLabs (TTS) dipertahankan.
-  muse:'Muse AI (Meta Model API, muse-spark-1.3)',
+  // Satu-satunya provider LLM: Muse AI, satu key per peran.
+  // Tidak ada lagi pilihan key bersama 'muse' — tiap peran memakai
+  // key terisolasinya sendiri (API_KEY_MUSE_01..10).
+  // ElevenLabs (TTS) dipertahankan. Provider lama Gemini, OpenRouter,
+  // dan Anthropic (Claude) sudah dihapus.
   elevenlabs:'ElevenLabs (TTS)',
   drive:'Google Drive',
   api_key_muse_01:'API_KEY_MUSE_01 — Muse (Orchestrator)',
@@ -24,7 +26,7 @@ type ProfileData={telegram_id:string;storage_enabled:boolean;credentials:{provid
 
 export function Profile({token}:{token:string}){
   const [data,setData]=useState<ProfileData>()
-  const [provider,setProvider]=useState<Provider>('muse')
+  const [provider,setProvider]=useState<Provider>('api_key_muse_01')
   const [key,setKey]=useState('')
   const [message,setMessage]=useState('')
   const [busy,setBusy]=useState(false)

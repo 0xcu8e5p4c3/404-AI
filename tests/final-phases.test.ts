@@ -114,13 +114,15 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   },200)
   assert.equal(importedSkill.instructions,'Gunakan bahasa Indonesia yang jelas.')
   assert.equal((profile as Record<string,unknown>).openrouter_model,undefined)
-  const museKey='fixture-muse-key'
-  await request('/api/v1/profile/credentials/muse',{action:'save',api_key:museKey},200)
-  assert.equal(await readProfileSecret(pool,actor,'muse',profileKey),museKey)
-  await request('/api/v1/profile/credentials/muse',{action:'remove'},200)
-  assert.equal(await readProfileSecret(pool,actor,'muse',profileKey),undefined)
-  await request('/api/v1/profile/credentials/muse',{action:'save',api_key:museKey},200)
-  assert.equal(await readProfileSecret(pool,actor,'muse',profileKey),museKey)
+  // Key Muse per peran: Muse (Orchestrator) memakai api_key_muse_01,
+  // bukan key bersama. Tidak ada lagi profile credential 'muse'.
+  const museKey = 'fixture-api-key-muse-01'
+  await request('/api/v1/profile/credentials/api_key_muse_01', { action: 'save', api_key: museKey }, 200)
+  assert.equal(await readProfileSecret(pool, actor, 'api_key_muse_01', profileKey), museKey)
+  await request('/api/v1/profile/credentials/api_key_muse_01', { action: 'remove' }, 200)
+  assert.equal(await readProfileSecret(pool, actor, 'api_key_muse_01', profileKey), undefined)
+  await request('/api/v1/profile/credentials/api_key_muse_01', { action: 'save', api_key: museKey }, 200)
+  assert.equal(await readProfileSecret(pool, actor, 'api_key_muse_01', profileKey), museKey)
   async function officeWorker(slug:string){
     const snapshot=await request(prefix+'/office')
     return snapshot.employees.find((employee:{slug:string})=>employee.slug===slug)
@@ -349,7 +351,10 @@ test('calendar approvals, Telegram/WebSocket ownership, and safe publishing reco
   const ready=new DriveShortEngine(pool,actor,{project,channel,folder:'inbox',accounts:[account.id],
     youtube:{madeForKids:false,syntheticMedia:false}},async()=>inbox,{
     transcribe:async video=>{assert.deepEqual(video,mp4);return 'Transkrip video sudah siap.'},
-    provider:async()=>new MuseProvider('muse-spark-1.3','fixture-muse',async (_target,options)=>{
+    // Drive Shorts memakai key Gading (API_KEY_MUSE_09) — lihat
+    // workers/drive-short-worker/main.ts. Key fixture di bawah ini
+    // mewakili key Gading, bukan key bersama.
+    provider:async()=>new MuseProvider('muse-spark-1.3','fixture-gading-key-09',async (_target,options)=>{
       const query=JSON.parse(String(options?.body))
       assert.equal(query.model,'muse-spark-1.3')
       assert.match(JSON.stringify(query.messages),/Transkrip video sudah siap/)
