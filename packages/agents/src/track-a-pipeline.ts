@@ -93,6 +93,10 @@ export async function runTrackAPipeline(params: {
   template?: RemotionTemplateId
   voiceId?: string
   targetDate?: string
+  // Gaya animasi dari skill GitHub terpasang (mis. 'low-poly'). HANYA brief
+  // konteks untuk Nara/Bayu — renderer tetap Remotion (mapToSceneDocument).
+  // Engine skill itu (HyperFrames/three.js/Playwright) BELUM terhubung.
+  animationStyle?: string
   coreMemory?: CoreMemory
   roomMemory?: RoomMemory
   providers: TrackAProviderMap
@@ -118,6 +122,10 @@ export async function runTrackAPipeline(params: {
   const template: RemotionTemplateId = params.template ?? 'StoryVertical'
   const voiceId = params.voiceId ?? 'default_voice'
   const targetDate = params.targetDate ?? new Date().toISOString().slice(0, 10)
+  const animationStyle = params.animationStyle?.trim() || null
+  const styleBrief = animationStyle
+    ? ` Gaya animasi yang dipilih: ${animationStyle}. Jadikan gaya ini acuan visual; renderer tetap Remotion.`
+    : ''
   const muse = new MuseOrchestrator()
   const contracts: AgentEnvelope[] = []
 
@@ -132,7 +140,7 @@ export async function runTrackAPipeline(params: {
       track: 'A',
       agent: 'Muse',
       status: 'completed',
-      input: { topic: params.topic, video_count: videoCount, template },
+      input: { topic: params.topic, video_count: videoCount, template, animation_style: animationStyle },
       output: plan,
       errors: [],
       created_at: new Date().toISOString(),
@@ -216,8 +224,8 @@ export async function runTrackAPipeline(params: {
       jobId: params.jobId,
       track: 'A',
       agentSlug: 'nara',
-      taskText: `Buat VisualProductionJSON (9:16) untuk ${folderName}: "${story.title}".`,
-      stepInput: { folderName, story },
+      taskText: `Buat VisualProductionJSON (9:16) untuk ${folderName}: "${story.title}".${styleBrief}`,
+      stepInput: { folderName, story, animation_style: animationStyle },
       coreMemory: params.coreMemory,
       roomMemory: params.roomMemory,
       previousOutput: story,
@@ -235,8 +243,8 @@ export async function runTrackAPipeline(params: {
       jobId: params.jobId,
       track: 'A',
       agentSlug: 'bayu',
-      taskText: `Petakan storyboard ${folderName} ke RemotionPropsJSON template "${template}" (1080x1920, 30fps).`,
-      stepInput: { folderName, template },
+      taskText: `Petakan storyboard ${folderName} ke RemotionPropsJSON template "${template}" (1080x1920, 30fps).${styleBrief}`,
+      stepInput: { folderName, template, animation_style: animationStyle },
       coreMemory: params.coreMemory,
       roomMemory: params.roomMemory,
       previousOutput: naraStep.envelope.output,

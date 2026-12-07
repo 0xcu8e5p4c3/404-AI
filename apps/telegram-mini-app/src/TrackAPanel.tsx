@@ -11,6 +11,8 @@ type TrackABatch = {
   contracts: Array<{ agent: string; status: string; created_at: string }>
 }
 
+type InstalledSkill = { id: string; name: string; title: string | null; description: string | null }
+
 const PIPELINE = [
   'Topic Input',
   'Muse',
@@ -42,6 +44,8 @@ export default function TrackAPanel({
   const [videoCount, setVideoCount] = useState('5')
   const [template, setTemplate] = useState<'StoryVertical' | 'HorrorVertical' | 'EduFactVertical'>('StoryVertical')
   const [voiceId, setVoiceId] = useState('default_voice')
+  const [animationSkill, setAnimationSkill] = useState('')
+  const [skills, setSkills] = useState<InstalledSkill[]>([])
   const [batches, setBatches] = useState<TrackABatch[]>([])
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
@@ -54,6 +58,9 @@ export default function TrackAPanel({
 
   useEffect(() => {
     void loadBatches()
+    void api<InstalledSkill[]>(`/projects/${project}/skills?track=A`, token)
+      .then(setSkills)
+      .catch(() => setSkills([]))
   }, [project, token])
 
   async function handleSubmit(event: FormEvent) {
@@ -68,9 +75,10 @@ export default function TrackAPanel({
         video_count: Number(videoCount),
         template,
         voice_id: voiceId.trim() || 'default_voice',
+        animation_skill: animationSkill || undefined,
       })
       setTopic('')
-      setNotice(`Batch Track A (${videoCount} video) berhasil dikirim ke Muse & Arya.`)
+      setNotice(`Batch Track A (${videoCount} video) berhasil dikirim ke Muse & Arya${animationSkill ? ` · Gaya: ${animationSkill}` : ''}.`)
       await loadBatches()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memulai produksi Track A.')
@@ -143,6 +151,21 @@ export default function TrackAPanel({
                 pattern="[A-Za-z0-9_-]+"
                 maxLength={80}
               />
+            </label>
+            <label>
+              Gaya Animasi (Skill GitHub)
+              <select
+                value={animationSkill}
+                onChange={e => setAnimationSkill(e.target.value)}
+                disabled={busy}
+              >
+                <option value="">Remotion (bawaan)</option>
+                {skills.map(skill => (
+                  <option key={skill.id} value={skill.name}>
+                    {skill.name}{skill.title ? ` — ${skill.title}` : ''}
+                  </option>
+                ))}
+              </select>
             </label>
           </div>
           <div className="settings-actions">

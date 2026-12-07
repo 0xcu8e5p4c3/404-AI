@@ -8,6 +8,27 @@ Phase 3–6 menambahkan antrean render, produksi video vertikal, versi aset, dan
 
 Phase 7–11 menambahkan Content Factory, Mini App Telegram dengan Virtual Office, Publishing Center, laporan, dan kontrol operasi. Lihat [panduan Phase 7–11](docs/PHASE_7_11.md).
 
+## Skill Muse
+
+Repo ini menyediakan skill Muse Code **majelis-ai-memory** tentang
+sistem Memory Majelis AI (Core Memory + Room Memory, Phase 2) beserta
+12 agent, orkestrasi Muse, dan pipeline Track A/B — lihat
+[`skills/majelis-ai-memory/`](skills/majelis-ai-memory/). Install
+dari GitHub (perintah resmi Muse Code, lihat
+https://dev.meta.ai/docs/muse-code/extending):
+
+```sh
+git clone https://github.com/0xcu8e5p4c3/404-AI.git
+cd 404-AI
+muse skills validate ./skills/majelis-ai-memory
+muse skills install ./skills/majelis-ai-memory --scope user
+muse skills list
+```
+
+Skill ini tidak berisi secret dan tidak mengubah kode produksi.
+Instalasi dari GitHub belum dicoba di sini; detail dan cara manual ada
+di [`skills/majelis-ai-memory/README.md`](skills/majelis-ai-memory/README.md).
+
 ## Pengembangan lokal
 
 Gunakan Node.js 24, npm dan Docker Compose.

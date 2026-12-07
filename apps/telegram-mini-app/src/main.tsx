@@ -8,6 +8,7 @@ import MemoryPanel from './MemoryPanel'
 import TrackAPanel from './TrackAPanel'
 import TrackBPanel from './TrackBPanel'
 import ProductionQueuePanel from './ProductionQueuePanel'
+import SkillsPanel from './SkillsPanel'
 import './style.majelis-phase6.css'
 import ManualTasks from './ManualTasks'
 import DriveShorts from './DriveShorts'
@@ -15,7 +16,7 @@ import Calendar, {type RevisionTarget} from './Calendar'
 import { Profile, Skills } from './Profile'
 import './style.css'
 
-type Panel = 'Dashboard' | '404 AI Chat' | 'AI Agents' | 'Track A' | 'Track B' | 'Pekerjaan' | 'Production Queue' | 'Skill' | 'Memory' | 'Profil'
+type Panel = 'Dashboard' | '404 AI Chat' | 'AI Agents' | 'Track A' | 'Track B' | 'Pekerjaan' | 'Production Queue' | 'Skill' | 'Skill Animasi' | 'Memory' | 'Profil'
 const nav=[
   {label:'Dashboard',panel:'Dashboard',icon:'◫'},
   {label:'404 AI Chat',panel:'404 AI Chat',icon:'◌'},
@@ -24,6 +25,7 @@ const nav=[
   {label:'Track B',panel:'Track B',icon:'▥'},
   {label:'Pekerjaan',panel:'Pekerjaan',icon:'◷'},
   {label:'Production Queue',panel:'Production Queue',icon:'▦'},
+  {label:'Skill Animasi',panel:'Skill Animasi',icon:'✦'},
   {label:'Skill',panel:'Skill',icon:'◇'},
 ] as const
 
@@ -288,6 +290,7 @@ function App(){
           onOpenChat={()=>{setChatAgentSlug('muse');setPanel('404 AI Chat')}}
           onOpenWork={()=>setPanel('Pekerjaan')}/>)}
         {panel==='Skill'&&project&&<Skills key={project} token={token} project={project}/>}
+        {panel==='Skill Animasi'&&project&&<SkillsPanel key={project} token={token} project={project}/>}
         {!project&&<Block title="Buat project"><Form label="Buat project" send={async values=>{await api('/projects',token,values);refresh()}}>
           <Field name="name" label="Nama project"/></Form></Block>}
         {project&&<>

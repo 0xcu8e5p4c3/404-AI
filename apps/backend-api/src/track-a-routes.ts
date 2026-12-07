@@ -14,6 +14,9 @@ const produceInput = z.strictObject({
   template: z.enum(['StoryVertical', 'HorrorVertical', 'EduFactVertical']).default('StoryVertical'),
   voice_id: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/).default('default_voice'),
   target_date: z.iso.date().optional(),
+  // Gaya animasi opsional dari skill GitHub yang terpasang (nexus.agent_skills,
+  // track 'A'). Hanya brief konteks untuk Nara/Bayu — renderer tetap Remotion.
+  animation_skill: z.string().regex(/^[a-z0-9]+(-[a-z0-9]+)*$/).max(64).optional(),
 })
 
 export function registerTrackA(app: FastifyInstance, pool: pg.Pool, ownerId: string) {
@@ -45,6 +48,18 @@ export function registerTrackA(app: FastifyInstance, pool: pg.Pool, ownerId: str
 
     return http.write(request, reply, `track-a.produce:${id}`, { ...input, targetDate }, async (client, actor) => {
       await projectForWrite(client, id)
+      // Validasi gaya animasi: harus skill terpasang (track A, status installed).
+      const skillRow = input.animation_skill
+        ? (
+          await client.query<{ name: string; description: string | null }>(
+            "select name, description from nexus.agent_skills where project_id=$1 and track='A' and name=$2 and status='installed'",
+            [id, input.animation_skill],
+          )
+        ).rows[0]
+        : null
+      if (input.animation_skill && !skillRow) {
+        throw new ApiError(404, 'SKILL_NOT_FOUND', `Skill animasi "${input.animation_skill}" tidak ditemukan atau tidak aktif.`)
+      }
       const plan = muse.planJob(input.topic, 'A')
 
       const coreRow = (
@@ -81,6 +96,7 @@ export function registerTrackA(app: FastifyInstance, pool: pg.Pool, ownerId: str
           template: input.template,
           voice_id: input.voice_id,
           target_date: targetDate,
+          animation_skill: input.animation_skill ?? null,
         },
         output: plan,
         errors: [],
@@ -116,7 +132,8 @@ export function registerTrackA(app: FastifyInstance, pool: pg.Pool, ownerId: str
         [
           id,
           `[Track A · ${input.video_count} Video] ${input.topic.slice(0, 80)}`,
-          `Template: ${input.template} · Target: ${targetDate} · 1080x1920 30fps`,
+          `Template: ${input.template} · Target: ${targetDate} · 1080x1920 30fps` +
+            (skillRow ? ` · Gaya animasi: ${skillRow.name}` : ''),
         ],
       )
 
@@ -139,7 +156,10 @@ export function registerTrackA(app: FastifyInstance, pool: pg.Pool, ownerId: str
           actor,
           {
             employee: arya,
-            text: `Susun ProductionPlanJSON untuk ${input.video_count} video animasi berbeda bertopik: ${input.topic}.`,
+            text: `Susun ProductionPlanJSON untuk ${input.video_count} video animasi berbeda bertopik: ${input.topic}.` +
+              (skillRow
+                ? ` Gaya animasi yang dipilih: ${skillRow.name} — ${skillRow.description ?? ''}. Jadikan gaya ini acuan visual Nara/Bayu; renderer tetap Remotion.`
+                : ''),
             skills: [],
             history: [],
             purpose: 'orchestration',
@@ -154,6 +174,7 @@ export function registerTrackA(app: FastifyInstance, pool: pg.Pool, ownerId: str
                 template: input.template,
                 voice_id: input.voice_id,
                 target_date: targetDate,
+                animation_skill: input.animation_skill ?? null,
               },
               requireJsonContract: true,
             },
