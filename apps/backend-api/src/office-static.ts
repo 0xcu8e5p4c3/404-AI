@@ -3,6 +3,7 @@ import {readFile} from 'node:fs/promises'
 import {join,resolve} from 'node:path'
 import type {FastifyInstance} from 'fastify'
 import {ApiError} from './database.js'
+import {OFFICE_CONTENT_SECURITY_POLICY} from './security.js'
 
 const contentTypes:Readonly<Record<string,string>>={
   js:'text/javascript; charset=utf-8',
@@ -22,7 +23,7 @@ export function registerOfficeStatic(app:FastifyInstance){
     .header('Cache-Control','no-cache')
     .header('X-Content-Type-Options','nosniff')
     .header('Referrer-Policy','no-referrer')
-    .header('Content-Security-Policy',"default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; connect-src 'self' wss:; img-src 'self' data: blob:; worker-src 'self' blob:; base-uri 'none'; object-src 'none'")
+    .header('Content-Security-Policy',OFFICE_CONTENT_SECURITY_POLICY)
     .send(await readFile(index)))
   app.get<{Params:{name:string}}>('/office/assets/:name',async(request,reply)=>{
     const asset=assets.get(request.params.name)

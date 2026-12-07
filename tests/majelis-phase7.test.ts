@@ -1,9 +1,52 @@
 import assert from 'node:assert/strict'
+import { readdirSync } from 'node:fs'
 import test from 'node:test'
+import { buildApp } from '../apps/backend-api/src/app.js'
+import { createPool } from '../apps/backend-api/src/database.js'
 import { maskSecret, redactSecrets, validateUpload } from '../apps/backend-api/src/security.js'
 import { verifyTelegram } from '../apps/backend-api/src/auth.js'
 import { ApiError } from '../apps/backend-api/src/database.js'
 import { evaluateQcGate } from '../packages/agents/src/track-b-deliverables.js'
+
+test('Majelis AI Phase 7: /office/ boleh di-frame Telegram Web, /healthz tetap DENY', async t => {
+  // Server Fastify asli (bukan unit fungsi) agar hook onSend
+  // registerSecurityHeaders benar-benar teruji. Pool dummy: tidak ada
+  // query DB untuk /healthz dan /office/, jadi koneksi tak pernah dibuka.
+  const pool = createPool('postgresql://127.0.0.1:1/dummy')
+  const app = buildApp(pool, { botToken: 'fixture:frame-test-token', ownerId: '12345' })
+  t.after(async () => {
+    await app.close()
+    await pool.end()
+  })
+
+  const office = await app.inject('/office/')
+  assert.equal(office.statusCode, 200, office.body.slice(0, 200))
+  // Telegram Web/Desktop memuat Mini App di iframe: X-Frame-Options
+  // DENY di sini akan memblokirnya. Header itu tidak boleh ada.
+  assert.equal(office.headers['x-frame-options'], undefined)
+  const officeCsp = String(office.headers['content-security-policy'] ?? '')
+  assert.match(officeCsp, /frame-ancestors[^;]*web\.telegram\.org/)
+  assert.match(officeCsp, /frame-ancestors[^;]*webk\.telegram\.org/)
+  assert.match(officeCsp, /frame-ancestors[^;]*weba\.telegram\.org/)
+  assert.doesNotMatch(officeCsp, /frame-ancestors 'none'/)
+
+  // Aset /office/ juga tidak boleh DENY.
+  const assets = readdirSync('dist/office/assets').filter(name => name.endsWith('.css'))
+  assert.ok(assets.length > 0, 'dist/office/assets harus ada (jalankan npm run build dulu)')
+  const asset = await app.inject(`/office/assets/${assets[0]}`)
+  assert.equal(asset.statusCode, 200)
+  assert.equal(asset.headers['x-frame-options'], undefined)
+  assert.match(String(asset.headers['content-security-policy'] ?? ''), /frame-ancestors[^;]*web\.telegram\.org/)
+
+  // Route lain (API/health) tetap keras: DENY + frame-ancestors 'none'.
+  const health = await app.inject('/healthz')
+  assert.equal(health.statusCode, 200)
+  assert.equal(health.headers['x-frame-options'], 'DENY')
+  assert.match(String(health.headers['content-security-policy'] ?? ''), /frame-ancestors 'none'/)
+  const missing = await app.inject('/api/v1/tidak-ada')
+  assert.equal(missing.statusCode, 404)
+  assert.equal(missing.headers['x-frame-options'], 'DENY')
+})
 
 test('Majelis AI Phase 7: maskSecret tidak pernah membocorkan key utuh', () => {
   assert.equal(maskSecret('sk-ant-abcdefghijklmnopqrstuvwxyz'), '************wxyz')
