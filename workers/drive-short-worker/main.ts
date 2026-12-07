@@ -20,8 +20,11 @@ const result=z.object({
   DRIVE_CLIENT_ID:z.string().trim().optional(),DRIVE_CLIENT_SECRET:z.string().trim().optional(),DRIVE_REDIRECT_URI:z.url(),
   DRIVE_ENCRYPTION_KEY:z.string().regex(/^[a-f0-9]{64}$/i),
   DRIVE_SHORT_MUSE_MODEL:museModel.default('muse-spark-1.3'),
-  MUSE_API_KEY:z.string().trim().optional(),
-  MODEL_API_KEY:z.string().trim().optional(),
+  // Drive Shorts memakai key GADING saja (API_KEY_MUSE_09 / profile
+  // secret 'api_key_muse_09'): pekerjaan LLM di sini adalah menyusun
+  // judul, caption, dan metadata dari transkrip — itu tugas Gading,
+  // SEO & Metadata Specialist. Tidak ada key bersama.
+  API_KEY_MUSE_09:z.string().trim().optional(),
   PROFILE_ENCRYPTION_KEY:z.string().regex(/^(?:[a-f0-9]{64})?$/i).optional(),
   WHISPER_CLI:z.string().min(1).default('whisper-cli'),WHISPER_MODEL_PATH:z.string().min(1),
 }).safeParse(process.env)
@@ -49,7 +52,7 @@ try{
     async()=>new GoogleDrive(await oauth.access(actor)),{
       transcribe:(video,signal)=>transcribeShort(video,env.WHISPER_CLI,env.WHISPER_MODEL_PATH,signal),
       provider:async()=>{
-        const key=await readProfileSecret(pool,actor,'muse',env.PROFILE_ENCRYPTION_KEY||undefined)??env.MUSE_API_KEY??env.MODEL_API_KEY
+        const key=await readProfileSecret(pool,actor,'api_key_muse_09',env.PROFILE_ENCRYPTION_KEY||undefined)??env.API_KEY_MUSE_09
         if(!key)throw new Error('MUSE_KEY_REQUIRED')
         return new MuseProvider(env.DRIVE_SHORT_MUSE_MODEL,key)
       },

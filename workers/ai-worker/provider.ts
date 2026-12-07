@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { MAJELIS_AGENT_BY_SLUG, MAJELIS_AGENTS } from '../../packages/agents/src/index.js'
+import { MAJELIS_AGENT_BY_SLUG, MAJELIS_AGENTS, type AgentType } from '../../packages/agents/src/index.js'
 
 export type IsolatedContext = {
   coreMemory?: {
@@ -145,6 +145,20 @@ export class MuseProvider implements DraftProvider {
       outputTokens: data.usage.completion_tokens,
     }
   }
+}
+
+// Satu peran = satu key Muse. Model boleh sama untuk semua peran
+// (muse-spark-1.3), tapi key TIDAK BOLEH dibagi: tiap agent LLM memakai
+// key terisolasinya sendiri (API_KEY_MUSE_01..10). Tanpa key, atau untuk
+// agent deterministic, hasilnya undefined — fail-closed, tanpa fallback
+// ke key peran lain.
+export function museProviderForAgent(
+  agent: { type: AgentType; slug: string } | undefined,
+  apiKey: string | undefined,
+  model: string = MUSE_DEFAULT_MODEL,
+): MuseProvider | undefined {
+  if (!agent || agent.type !== 'llm' || !apiKey) return undefined
+  return new MuseProvider(model, apiKey)
 }
 
 const LLM_ROLES = new Set([

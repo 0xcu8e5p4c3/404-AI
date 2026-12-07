@@ -18,7 +18,7 @@ Phase 2 mengimplementasikan mesin orkestrasi **Muse**, **JSON Contract** tervali
 
 3. **Muse Provider & Isolated Credentials (`workers/ai-worker/`)**
    - `workers/ai-worker/provider.ts`: Menambahkan `MuseProvider` (Meta Model API, `https://api.meta.ai/v1/chat/completions`, model `muse-spark-1.3`), mode prompt Context Isolation, dan memperbarui `routeProvider()` untuk 10 agent LLM. Provider lama Gemini, OpenRouter, dan Anthropic (Claude) sudah dihapus.
-   - `workers/ai-worker/engine.ts` & `workers/ai-worker/main.ts`: Hanya Muse AI, dengan key dari profile secret `muse`, env `MUSE_API_KEY` / `MODEL_API_KEY`, atau resolusi API key terisolasi per agent (`api_key_muse_01`..`10`). Tanpa key, provider fail-closed tanpa fallback.
+   - `workers/ai-worker/engine.ts` & `workers/ai-worker/main.ts`: Hanya Muse AI, dengan SATU KEY PER PERAN: resolusi API key terisolasi per agent (`api_key_muse_01`..`10` / env `API_KEY_MUSE_01`..`10`, tanpa key bersama). Tanpa key peran itu, provider fail-closed tanpa fallback ke key peran lain.
 
 4. **Database Migration, Backend API & Mini App**
    - `database/migrations/021_orchestration_memory.sql`: Tabel `nexus.core_memory`, `nexus.room_memory`, `nexus.orchestration_jobs`, dan `nexus.agent_contracts` dengan RLS.
