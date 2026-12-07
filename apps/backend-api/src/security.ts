@@ -46,18 +46,45 @@ export function redactSecrets(value: unknown): unknown {
 }
 
 /** Header keamanan dasar tanpa helmet (tidak ada dependensi baru). */
+export const TELEGRAM_FRAME_ANCESTORS =
+  'https://telegram.org https://web.telegram.org https://webk.telegram.org https://weba.telegram.org'
+
+/** CSP untuk Mini App: boleh di-frame oleh Telegram Web/Desktop. */
+export const OFFICE_CONTENT_SECURITY_POLICY =
+  `default-src 'self'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline'; connect-src 'self' wss:; img-src 'self' data: blob:; worker-src 'self' blob:; frame-ancestors ${TELEGRAM_FRAME_ANCESTORS}; base-uri 'none'; object-src 'none'`
+
+const DEFAULT_CONTENT_SECURITY_POLICY =
+  "default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+
+/** Path Mini App yang dimuat Telegram di dalam iframe (Web/Desktop). */
+export function isOfficePath(url: string): boolean {
+  const path = url.split('?')[0].split('#')[0]
+  return path === '/office' || path.startsWith('/office/')
+}
+
 export function registerSecurityHeaders(app: FastifyInstance): void {
-  app.addHook('onSend', async (_request, reply, payload) => {
+  app.addHook('onSend', async (request, reply, payload) => {
     reply.header('x-content-type-options', 'nosniff')
-    reply.header('x-frame-options', 'DENY')
     reply.header('referrer-policy', 'no-referrer')
     reply.header('permissions-policy', 'camera=(), microphone=(), geolocation=()')
-    // Mini App Telegram dimuat di dalam Telegram; CSP dibatasi ketat
-    // dan TIDAK mengizinkan inline script dari sumber luar.
-    reply.header(
-      'content-security-policy',
-      "default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
-    )
+    if (isOfficePath(request.url ?? '')) {
+      // Mini App di Telegram Web/Desktop dimuat di dalam iframe dari
+      // origin Telegram (web.telegram.org dkk). X-Frame-Options tidak
+      // bisa menyatakan banyak origin, jadi untuk /office/* header itu
+      // TIDAK dipasang sama sekali dan frame-ancestors di CSP yang
+      // mengatur siapa yang boleh me-frame. Telegram HP memuat Mini App
+      // sebagai top-level WebView sehingga tidak kena pembatasan ini,
+      // tapi tanpa pengecualian ini Telegram Web/Desktop diblokir.
+      // Handler /office/ di office-static.ts memakai CSP yang sama
+      // (OFFICE_CONTENT_SECURITY_POLICY); hook ini hanya memastikan
+      // hook onSend tidak menimpanya dengan frame-ancestors 'none'.
+      reply.header('content-security-policy', OFFICE_CONTENT_SECURITY_POLICY)
+    } else {
+      reply.header('x-frame-options', 'DENY')
+      // Mini App Telegram dimuat di dalam Telegram; CSP dibatasi ketat
+      // dan TIDAK mengizinkan inline script dari sumber luar.
+      reply.header('content-security-policy', DEFAULT_CONTENT_SECURITY_POLICY)
+    }
     return payload
   })
 }
