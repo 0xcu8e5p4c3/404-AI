@@ -14,14 +14,14 @@ test('Majelis AI Phase 7: maskSecret tidak pernah membocorkan key utuh', () => {
 
 test('Majelis AI Phase 7: redactSecrets menyembunyikan semua field secret di log', () => {
   const redacted = redactSecrets({
-    provider: 'gemini',
-    api_key: 'AIzaSy-RAHASIA',
-    nested: { access_token: 'ya29.RAHASIA', model: 'gemini-2.5-flash' },
+    provider: 'muse',
+    api_key: 'MUSE-RAHASIA',
+    nested: { access_token: 'muse-RAHASIA', model: 'muse-spark-1.3' },
     safe: 'visible',
   }) as Record<string, unknown>
   assert.equal(redacted.api_key, '[REDACTED]')
   assert.equal((redacted.nested as Record<string, unknown>).access_token, '[REDACTED]')
-  assert.equal((redacted.nested as Record<string, unknown>).model, 'gemini-2.5-flash')
+  assert.equal((redacted.nested as Record<string, unknown>).model, 'muse-spark-1.3')
   assert.equal(redacted.safe, 'visible')
 })
 

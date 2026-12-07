@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { buildIsolatedAgentInput, MuseOrchestrator } from '../packages/agents/src/orchestrator.js'
 import { AgentEnvelopeSchema, validateAgentOutput } from '../packages/schemas/src/index.js'
-import { GeminiProvider, routeProvider } from '../workers/ai-worker/provider.js'
+import { MuseProvider, routeProvider } from '../workers/ai-worker/provider.js'
 
 test('Majelis AI Phase 2: Muse plans Track A and Track B without dispatching all agents at once', () => {
   const muse = new MuseOrchestrator()
@@ -41,7 +41,7 @@ test('Majelis AI Phase 2: Context Isolation excludes chat history and includes C
   assert.deepEqual(input.isolated?.previousOutput, { keywords: ['ai', 'animasi'] })
 })
 
-test('Majelis AI Phase 2: GeminiProvider + MuseOrchestrator executeAgentStep validates JSON Contract', async () => {
+test('Majelis AI Phase 2: MuseProvider + MuseOrchestrator executeAgentStep validates JSON Contract', async () => {
   let capturedUrl = ''
   let capturedHeaders: Record<string, string> = {}
 
@@ -50,36 +50,33 @@ test('Majelis AI Phase 2: GeminiProvider + MuseOrchestrator executeAgentStep val
     capturedHeaders = (init?.headers ?? {}) as Record<string, string>
     return new Response(
       JSON.stringify({
-        candidates: [
+        choices: [
           {
-            content: {
-              parts: [
-                {
-                  text: JSON.stringify({
-                    track: 'A',
-                    video_count: 5,
-                    stages: [
-                      {
-                        step: 1,
-                        agent: 'danu',
-                        deliverable: 'TrendResearchReport',
-                        definition_of_done: '5 kata kunci tervalidasi',
-                      },
-                    ],
-                    priority: 'high',
-                  }),
-                },
-              ],
+            finish_reason: 'stop',
+            message: {
+              content: JSON.stringify({
+                track: 'A',
+                video_count: 5,
+                stages: [
+                  {
+                    step: 1,
+                    agent: 'danu',
+                    deliverable: 'TrendResearchReport',
+                    definition_of_done: '5 kata kunci tervalidasi',
+                  },
+                ],
+                priority: 'high',
+              }),
             },
           },
         ],
-        usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 65 },
+        usage: { prompt_tokens: 120, completion_tokens: 65 },
       }),
       { status: 200, headers: { 'Content-Type': 'application/json' } },
     )
   }
 
-  const provider = new GeminiProvider('gemini-2.5-flash', 'secret-gemini-key', mockFetch)
+  const provider = new MuseProvider('muse-spark-1.3', 'secret-muse-key', mockFetch)
   const muse = new MuseOrchestrator()
 
   const result = await muse.executeAgentStep({
@@ -92,8 +89,8 @@ test('Majelis AI Phase 2: GeminiProvider + MuseOrchestrator executeAgentStep val
     signal: AbortSignal.timeout(5000),
   })
 
-  assert.ok(capturedUrl.includes('gemini-2.5-flash:generateContent'))
-  assert.equal(capturedHeaders['x-goog-api-key'], 'secret-gemini-key')
+  assert.equal(capturedUrl, 'https://api.meta.ai/v1/chat/completions')
+  assert.equal(capturedHeaders['Authorization'], 'Bearer secret-muse-key')
   assert.equal(result.inputTokens, 120)
   assert.equal(result.outputTokens, 65)
   assert.equal(result.envelope.status, 'completed')
@@ -103,7 +100,7 @@ test('Majelis AI Phase 2: GeminiProvider + MuseOrchestrator executeAgentStep val
 })
 
 test('Majelis AI Phase 2: Deterministic agents are blocked from LLM routing and invalid JSON fails contract', async () => {
-  const dummyProvider = new GeminiProvider('gemini-2.5-flash', 'dummy')
+  const dummyProvider = new MuseProvider('muse-spark-1.3', 'dummy')
   assert.equal(routeProvider('tantra', dummyProvider), undefined)
   assert.equal(routeProvider('surya', dummyProvider), undefined)
   assert.equal(routeProvider('muse', dummyProvider), dummyProvider)

@@ -147,8 +147,8 @@ test('Majelis AI Phase 5: buildTrackBDeliverableFiles menghasilkan 6 file bila Q
 test('Majelis AI Phase 5: runTrackBPipeline end-to-end (mock) — QC LULUS lalu delivery', async () => {
   const seenHistories: number[] = []
   const mockProvider: DraftProvider = {
-    name: 'gemini',
-    model: 'gemini-2.5-flash',
+    name: 'muse',
+    model: 'muse-spark-1.3',
     async draft(input: Input) {
       seenHistories.push(input.history.length)
       const slug = input.employee.slug

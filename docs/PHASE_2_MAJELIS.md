@@ -2,7 +2,7 @@
 
 ## Ringkasan
 
-Phase 2 mengimplementasikan mesin orkestrasi **Muse**, **JSON Contract** tervalidasi berbasis Zod, **Context Isolation**, integrasi **Gemini API** (prioritas) dengan fallback **OpenRouter** / **Anthropic** serta isolasi API key per-agent (`API_KEY_MUSE_01` s/d `API_KEY_MUSE_10`), dan sistem **Persistent Memory** (**Core Memory** + **Room Memory**).
+Phase 2 mengimplementasikan mesin orkestrasi **Muse**, **JSON Contract** tervalidasi berbasis Zod, **Context Isolation**, integrasi **Muse AI (Meta Model API, muse-spark-1.3)** — satu-satunya provider LLM — serta isolasi API key per-agent (`API_KEY_MUSE_01` s/d `API_KEY_MUSE_10`), dan sistem **Persistent Memory** (**Core Memory** + **Room Memory**).
 
 ## Komponen yang Ditambahkan / Diubah
 
@@ -16,9 +16,9 @@ Phase 2 mengimplementasikan mesin orkestrasi **Muse**, **JSON Contract** tervali
    - `buildIsolatedAgentInput()` memastikan sub-agent hanya menerima Core Memory, Room Memory, persona agent, output langkah sebelumnya, dan konteks eksplisit — tanpa riwayat percakapan penuh.
    - `MuseOrchestrator.executeAgentStep()` memvalidasi output LLM terhadap Zod schema dan menolak agent deterministik (`tantra`, `surya`).
 
-3. **Gemini Provider & Isolated Credentials (`workers/ai-worker/`)**
-   - `workers/ai-worker/provider.ts`: Menambahkan `GeminiProvider`, mode prompt Context Isolation, dan memperbarui `routeProvider()` untuk 10 agent LLM.
-   - `workers/ai-worker/engine.ts` & `workers/ai-worker/main.ts`: Prioritas `AI_PROVIDER=gemini` (dengan fallback `openrouter` / `anthropic`) serta resolusi API key terisolasi per agent (`api_key_muse_01`..`10`).
+3. **Muse Provider & Isolated Credentials (`workers/ai-worker/`)**
+   - `workers/ai-worker/provider.ts`: Menambahkan `MuseProvider` (Meta Model API, `https://api.meta.ai/v1/chat/completions`, model `muse-spark-1.3`), mode prompt Context Isolation, dan memperbarui `routeProvider()` untuk 10 agent LLM. Provider lama Gemini, OpenRouter, dan Anthropic (Claude) sudah dihapus.
+   - `workers/ai-worker/engine.ts` & `workers/ai-worker/main.ts`: Hanya Muse AI, dengan key dari profile secret `muse`, env `MUSE_API_KEY` / `MODEL_API_KEY`, atau resolusi API key terisolasi per agent (`api_key_muse_01`..`10`). Tanpa key, provider fail-closed tanpa fallback.
 
 4. **Database Migration, Backend API & Mini App**
    - `database/migrations/021_orchestration_memory.sql`: Tabel `nexus.core_memory`, `nexus.room_memory`, `nexus.orchestration_jobs`, dan `nexus.agent_contracts` dengan RLS.

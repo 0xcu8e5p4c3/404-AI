@@ -1,22 +1,23 @@
-import { readOpenRouterModel, readProfileSecret } from '../../apps/backend-api/src/profile-secrets.js'
+import { readProfileSecret } from '../../apps/backend-api/src/profile-secrets.js'
 import { MAJELIS_AGENT_BY_SLUG } from '../../packages/agents/src/index.js'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
-import { assertScopedRole, createPool, transaction } from '../../apps/backend-api/src/database.js'
+import { assertScopedRole, createPool } from '../../apps/backend-api/src/database.js'
 import { EmployeeEngine } from './engine.js'
-import { AnthropicProvider, GeminiProvider, OpenRouterProvider, type DraftProvider } from './provider.js'
+import { MUSE_DEFAULT_MODEL, MuseProvider, type DraftProvider } from './provider.js'
 
+// Satu-satunya provider LLM: Muse AI (Meta Model API).
+// MUSE_API_KEY adalah key utama; MODEL_API_KEY diterima sebagai alias env.
+// Provider lama Gemini, OpenRouter, dan Anthropic (Claude) sudah dihapus —
+// tidak ada fallback ke provider lain. Tanpa key, worker fail-closed
+// (tidak ada provider) dan task masuk review manual.
 const config = z.object({
   DATABASE_URL: z.url(),
   TELEGRAM_OWNER_ID: z.string().regex(/^[1-9]\d*$/),
   PROFILE_ENCRYPTION_KEY: z.string().regex(/^(?:[a-f0-9]{64})?$/i).optional(),
-  AI_PROVIDER: z.enum(['gemini', 'openrouter', 'anthropic']).default('gemini'),
-  GEMINI_API_KEY: z.string().trim().optional(),
-  GEMINI_MODEL: z.string().trim().default('gemini-2.5-flash'),
-  OPENROUTER_API_KEY: z.string().trim().optional(),
-  OPENROUTER_MODEL: z.string().trim().optional(),
-  ANTHROPIC_API_KEY: z.string().trim().optional(),
-  ANTHROPIC_MODEL: z.string().trim().optional(),
+  MUSE_API_KEY: z.string().trim().optional(),
+  MODEL_API_KEY: z.string().trim().optional(),
+  MUSE_MODEL: z.string().trim().default(MUSE_DEFAULT_MODEL),
   AI_DAILY_CALL_LIMIT: z.coerce.number().int().nonnegative().default(0),
   AI_MONTHLY_CALL_LIMIT: z.coerce.number().int().nonnegative().default(0),
 }).safeParse(process.env)
@@ -32,33 +33,13 @@ pool.on('error', () => console.error('Koneksi database AI worker terputus.'))
 const stop = new AbortController()
 for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => stop.abort())
 
-function makeProvider(name: 'gemini' | 'openrouter' | 'anthropic', model: string, apiKey: string): DraftProvider {
-  if (name === 'gemini') return new GeminiProvider(model, apiKey)
-  if (name === 'anthropic') return new AnthropicProvider(model, apiKey)
-  return new OpenRouterProvider(model, apiKey)
-}
-
 async function resolveDefaultProvider(actor: string): Promise<DraftProvider | undefined> {
-  const openRouterModel =
-    (await transaction(pool, client => readOpenRouterModel(client, actor), actor).catch(() => undefined)) ??
-    env.OPENROUTER_MODEL
-
-  const candidates: Array<{ name: 'gemini' | 'openrouter' | 'anthropic'; model?: string; envKey?: string }> = [
-    { name: 'gemini', model: env.GEMINI_MODEL, envKey: env.GEMINI_API_KEY },
-    { name: 'openrouter', model: openRouterModel, envKey: env.OPENROUTER_API_KEY },
-    { name: 'anthropic', model: env.ANTHROPIC_MODEL, envKey: env.ANTHROPIC_API_KEY },
-  ]
-  // Prioritize configured AI_PROVIDER first, then fall back to others
-  candidates.sort((a, b) => (a.name === env.AI_PROVIDER ? -1 : b.name === env.AI_PROVIDER ? 1 : 0))
-
-  for (const candidate of candidates) {
-    if (!candidate.model) continue
-    const key =
-      (await readProfileSecret(pool, actor, candidate.name, env.PROFILE_ENCRYPTION_KEY).catch(() => undefined)) ??
-      candidate.envKey
-    if (key) return makeProvider(candidate.name, candidate.model, key)
-  }
-  return undefined
+  const key =
+    (await readProfileSecret(pool, actor, 'muse', env.PROFILE_ENCRYPTION_KEY).catch(() => undefined)) ??
+    env.MUSE_API_KEY ??
+    env.MODEL_API_KEY
+  if (!key) return undefined
+  return new MuseProvider(env.MUSE_MODEL, key)
 }
 
 async function resolveIsolatedAgentProvider(actor: string, slugOrRole: string): Promise<DraftProvider | undefined> {
@@ -75,7 +56,7 @@ async function resolveIsolatedAgentProvider(actor: string, slugOrRole: string): 
       ).catch(() => undefined)) ?? process.env[meta.apiKeyEnv]
 
     if (isolatedKey) {
-      return new GeminiProvider(env.GEMINI_MODEL, isolatedKey)
+      return new MuseProvider(env.MUSE_MODEL, isolatedKey)
     }
   }
   return resolveDefaultProvider(actor)

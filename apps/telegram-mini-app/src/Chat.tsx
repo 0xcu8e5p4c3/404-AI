@@ -13,7 +13,7 @@ const channels=[
 ] as const
 
 const failure:Record<string,string>={
-  NO_PROVIDER:'Isi API key Gemini / OpenRouter di Pengaturan, lalu jalankan AI worker.',
+  NO_PROVIDER:'Isi API key Muse AI di Pengaturan, lalu jalankan AI worker.',
   USAGE_LIMIT:'Batas panggilan AI tercapai atau masih 0.',
   PROVIDER_UNAVAILABLE:'Provider gagal menjawab. Periksa API key, model, atau saldo.',
 }
