@@ -12,8 +12,6 @@
     "apps/**/*.ts",
     "packages/**/*.ts",
     "tests/**/*.ts",
-    "workers/**/*.ts",
-    "video/**/*.ts",
-    "video/**/*.tsx"
+    "workers/**/*.ts"
   ]
 }

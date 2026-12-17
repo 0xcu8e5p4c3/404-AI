@@ -3,6 +3,7 @@ import type pg from 'pg'
 import { taskEvent } from '../../apps/backend-api/src/core.js'
 import { transaction } from '../../apps/backend-api/src/database.js'
 import { routeProvider, type Draft, type DraftProvider, type Input } from './provider.js'
+import { currentWeekStartDate, extractWeeklyReportsFromText } from '../../packages/agents/src/weekly-report.js'
 
 type Run = {
   id: string; project_id: string; task_id: string; employee_id: string; conversation_id: string;
@@ -109,9 +110,37 @@ export class EmployeeEngine {
        where id=$1 and status in ('queued','in_progress') returning *`,[run.task_id,status])
     if (!task.rows[0]) throw new Error('TASK_STATE_MISMATCH')
     await taskEvent(client,this.actor,task.rows[0],`task.${status}`)
-    if (draft) await client.query(
-      "insert into nexus.messages(project_id,conversation_id,user_id,sender,body) values($1,$2,$3,'employee',$4)",
-      [run.project_id,run.conversation_id,this.actor,draft])
+    if (draft) {
+      const msg = await client.query<{ id: string }>(
+        "insert into nexus.messages(project_id,conversation_id,user_id,sender,body) values($1,$2,$3,'employee',$4) returning id",
+        [run.project_id, run.conversation_id, this.actor, draft],
+      )
+      const reports = extractWeeklyReportsFromText(draft)
+      if (reports.length > 0) {
+        const agentSlug = (run.input.employee.slug ?? run.input.employee.name).toLowerCase()
+        const agentName = run.input.employee.name
+        const fallbackWeek = currentWeekStartDate()
+        for (const report of reports) {
+          await client.query(
+            `insert into nexus.weekly_reports(
+               project_id, employee_id, agent_slug, agent_name, platform, week_start, metrics, revenue_usd, notes, source_message_id
+             ) values ($1, $2, $3, $4, $5, $6::date, $7::jsonb, $8, $9, $10)`,
+            [
+              run.project_id,
+              run.employee_id,
+              agentSlug,
+              agentName,
+              report.platform,
+              report.week_start ?? fallbackWeek,
+              JSON.stringify(report.metrics),
+              report.metrics.revenue_usd,
+              report.notes ?? '',
+              msg.rows[0]?.id ?? null,
+            ],
+          )
+        }
+      }
+    }
     if (!isChat) await client.query('insert into nexus.approval_requests(project_id,run_id) values($1,$2)',[run.project_id,run.id])
   }
 }
