@@ -28,3 +28,18 @@ export async function api<T>(path:string, token?:string, body?:unknown, signal?:
   if(!res.ok)throw new Error(payload.error?.message??'Permintaan gagal.')
   return payload.data
 }
+
+/** Helper PATCH/DELETE untuk endpoint Phase 6 (jadwal) — pola sama seperti api(). */
+export async function apiWithMethod<T>(
+  path:string, token:string|undefined, method:'PATCH'|'DELETE', body?:unknown,
+):Promise<T>{
+  const res=await fetch('/api/v1'+path,{method,
+    headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body===undefined?{}:{
+      'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID(),
+    })},body:body===undefined?undefined:JSON.stringify(body)})
+  let payload
+  try{payload=await res.json()}
+  catch{throw new Error(res.ok?'Respons server tidak valid.':`Server mengembalikan HTTP ${res.status}.`)}
+  if(!res.ok)throw new Error(payload.error?.message??'Permintaan gagal.')
+  return payload.data
+}

@@ -3,7 +3,7 @@ import type pg from 'pg'
 import {z} from 'zod'
 import {ApiError,transaction} from './database.js'
 import {envelope,ownerHttp} from './owner-http.js'
-import {providerName,readOpenRouterModel,saveSecret} from './profile-secrets.js'
+import {providerName,saveSecret} from './profile-secrets.js'
 
 export function githubMarkdown(input:string){
   const url=URL.parse(input)
@@ -33,49 +33,12 @@ const contents=z.object({type:z.literal('file'),encoding:z.literal('base64'),con
 
 export function registerProfile(app:FastifyInstance,pool:pg.Pool,ownerId:string,key?:string,requestGitHub=fetch){
   const http=ownerHttp(pool,ownerId)
-  async function modelOperation<T>(operation:()=>Promise<T>){
-    try{return await operation()}
-    catch(error){
-      const {code}=error as {code?:string}
-      if(code==='42P01'||code==='42703'){
-        throw new ApiError(503,'OPENROUTER_MODEL_MIGRATION_REQUIRED','Penyimpanan model belum siap. Terapkan migrasi 015 pada database server.')
-      }
-      if(code==='55P03'||code==='57014'){
-        throw new ApiError(503,'OPENROUTER_MODEL_BUSY','Database sedang sibuk. Coba lagi.')
-      }
-      throw error
-    }
-  }
   app.get('/api/v1/profile',async(request,reply)=>{
     reply.header('Cache-Control','no-store')
     return http.read(request,async (client,actor)=>{
       const {rows}=await client.query("select provider,updated_at from nexus.profile_credentials where provider <> 'github' order by provider")
-      const {rows:[schema]}=await client.query<{available:boolean}>(
-        "select to_regclass('nexus.profile_openrouter_settings') is not null as available")
-      return {telegram_id:ownerId,storage_enabled:Boolean(key),credentials:rows,
-        openrouter_model:schema.available?(await readOpenRouterModel(client,actor)??null):null}
+      return {telegram_id:ownerId,storage_enabled:Boolean(key),credentials:rows}
     })
-  })
-  app.get('/api/v1/profile/openrouter-model',async(request,reply)=>{
-    reply.header('Cache-Control','no-store')
-    return modelOperation(()=>http.read(request,async(client,actor)=>({model:await readOpenRouterModel(client,actor)??null})))
-  })
-  app.post('/api/v1/profile/openrouter-model',async(request,reply)=>{
-    const actor=await http.actor(request)
-    const {model}=z.strictObject({
-      model:z.string().trim().max(200).regex(/^[a-z0-9_.-]+\/[a-z0-9_.-]+(?::[a-z0-9_.-]+)*$/i).nullable(),
-    }).parse(request.body)
-    reply.header('Cache-Control','no-store')
-    await modelOperation(()=>transaction(pool,async client=>{
-      await client.query("set local lock_timeout='2s'")
-      if(model===null){
-        await client.query('delete from nexus.profile_openrouter_settings where user_id=$1',[actor])
-      }else{
-        await client.query(`insert into nexus.profile_openrouter_settings(user_id,model) values($1,$2)
-          on conflict(user_id) do update set model=excluded.model`,[actor,model])
-      }
-    },actor))
-    return envelope(request,{model})
   })
   app.post('/api/v1/profile/credentials/:provider',async(request,reply)=>{
     const actor=await http.actor(request)

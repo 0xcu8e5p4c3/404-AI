@@ -8,6 +8,27 @@ Phase 3–6 menambahkan antrean render, produksi video vertikal, versi aset, dan
 
 Phase 7–11 menambahkan Content Factory, Mini App Telegram dengan Virtual Office, Publishing Center, laporan, dan kontrol operasi. Lihat [panduan Phase 7–11](docs/PHASE_7_11.md).
 
+## Skill Muse
+
+Repo ini menyediakan skill Muse Code **majelis-ai-memory** tentang
+sistem Memory Majelis AI (Core Memory + Room Memory, Phase 2) beserta
+12 agent, orkestrasi Muse, dan pipeline Track A/B — lihat
+[`skills/majelis-ai-memory/`](skills/majelis-ai-memory/). Install
+dari GitHub (perintah resmi Muse Code, lihat
+https://dev.meta.ai/docs/muse-code/extending):
+
+```sh
+git clone https://github.com/0xcu8e5p4c3/404-AI.git
+cd 404-AI
+muse skills validate ./skills/majelis-ai-memory
+muse skills install ./skills/majelis-ai-memory --scope user
+muse skills list
+```
+
+Skill ini tidak berisi secret dan tidak mengubah kode produksi.
+Instalasi dari GitHub belum dicoba di sini; detail dan cara manual ada
+di [`skills/majelis-ai-memory/README.md`](skills/majelis-ai-memory/README.md).
+
 ## Pengembangan lokal
 
 Gunakan Node.js 24, npm dan Docker Compose.
@@ -54,9 +75,9 @@ Tanpa `TEST_DATABASE_URL`, suite Telegram berjalan dan suite PostgreSQL dilewati
 
 `MIGRATION_DATABASE_URL` hanya diperlukan oleh operator migrasi. Blueprint menyimpan konfigurasi deployment, sementara secret tetap di Render.
 
-## Percakapan OpenRouter
+## Percakapan Muse AI
 
-Buka **Chat** dari Mini App, pilih project, dan aktifkan pekerja yang ingin diajak bicara. Isi `AI_PROVIDER=openrouter` dan batas panggilan harian serta bulanan yang lebih besar dari 0. Setelah migrasi 015, pilih OpenRouter di Profil dan simpan ID model, misalnya `openrouter/auto`. Model Profil dipakai pada pekerjaan berikutnya dan dapat diubah tanpa memasukkan ulang API key. Jika kolom dikosongkan, worker memakai `OPENROUTER_MODEL` dari lingkungannya. Simpan key OpenRouter di Profil atau isi `OPENROUTER_API_KEY` di lingkungan worker. Jalankan `npm run worker:ai`. Percakapan hanya menghasilkan jawaban teks. `npm run worker:render` tidak diperlukan untuk menguji Chat.
+Buka **Chat** dari Mini App, pilih project, dan aktifkan pekerja yang ingin diajak bicara. Satu-satunya provider LLM adalah Muse AI (Meta Model API, https://api.meta.ai/v1, model `muse-spark-1.3`). Setiap peran memakai key Muse terisolasinya sendiri — Muse=API_KEY_MUSE_01, Arya=02, Danu=03, Baskara=04, Rangga=05, Kael=06, Nara=07, Bayu=08, Gading=09, Darma=10 (Tantra dan Surya deterministic, tanpa key) — disimpan terenkripsi di Profil (provider api_key_muse_01..10) atau sebagai env di worker, serta `MUSE_MODEL=muse-spark-1.3` dan batas panggilan harian dan bulanan yang lebih besar dari 0. Tidak ada key Muse bersama. Jalankan `npm run worker:ai`. Percakapan hanya menghasilkan jawaban teks. `npm run worker:render` tidak diperlukan untuk menguji Chat.
 
 ### Kalender dan log tim
 
@@ -89,7 +110,7 @@ Jalur ini memakai video siap tayang untuk YouTube Shorts, Instagram Reels, atau 
 1. Terapkan migrasi 017, deploy ulang API, dan perbarui publishing worker. Buat akun tujuan di pengaturan produksi channel dan ambil ID internalnya dari `GET /api/v1/projects/<project>/social-accounts`.
 2. Isi `DRIVE_SHORT_INBOX_ENABLED=true` di backend dan worker impor. Sambungkan ulang Google Drive dari Profil untuk memberikan akses baca file yang ditambahkan langsung melalui Drive. Aplikasi meminta scope Google `drive.readonly` bersama `drive.file`; konfigurasi OAuth Google mungkin memerlukan verifikasi scope tambahan. Worker hanya memindai folder yang dipilih.
 3. Di worker impor, isi `DRIVE_SHORT_PROJECT_ID`, `DRIVE_SHORT_CHANNEL_ID`, `DRIVE_SHORT_FOLDER_ID`, dan `DRIVE_SHORT_ACCOUNT_IDS` (ID internal akun, dipisahkan koma). Untuk YouTube, isi kedua deklarasi eksplisit `DRIVE_SHORT_YOUTUBE_MADE_FOR_KIDS` dan `DRIVE_SHORT_YOUTUBE_SYNTHETIC_MEDIA` sesuai semua video dalam folder tujuan tersebut.
-4. Siapkan FFmpeg, FFprobe, dan Whisper.cpp lokal dengan model multibahasa. Isi `WHISPER_MODEL_PATH` dan, jika perlu, `WHISPER_CLI`. Gunakan MP4 H.264/AAC vertikal atau persegi, 3–180 detik, maksimal 256 MiB. Batas tambahan tiap platform tetap berlaku. Audio ditranskrip secara lokal. OpenRouter menerima teks transkrip untuk menyusun judul dan caption. Pakai API key dari Profil atau `OPENROUTER_API_KEY`. Pilih `DRIVE_SHORT_OPENROUTER_MODEL` berupa `openrouter/free` atau ID bersufiks `:free`. Kuota gratis dan ketersediaan model mengikuti OpenRouter.
+4. Siapkan FFmpeg, FFprobe, dan Whisper.cpp lokal dengan model multibahasa. Isi `WHISPER_MODEL_PATH` dan, jika perlu, `WHISPER_CLI`. Gunakan MP4 H.264/AAC vertikal atau persegi, 3–180 detik, maksimal 256 MiB. Batas tambahan tiap platform tetap berlaku. Audio ditranskrip secara lokal. Muse AI menerima teks transkrip untuk menyusun judul dan caption. Drive Shorts memakai key Gading (API_KEY_MUSE_09 / profile secret api_key_muse_09). Model Drive Shorts adalah `muse-spark-1.3` (`DRIVE_SHORT_MUSE_MODEL`).
 5. Jalankan `npm run worker:drive-shorts` dan `npm run worker:publish` setelah build, dengan token platform yang sesuai. Worker impor memindai setiap menit saat idle. Lihat status asal file dan tiap tujuan di **Pekerjaan → Video siap tayang dari Drive**. Video yang masih menunggu upload bisa dibatalkan dari sana. Jika status platform ambigu, periksa akun tujuan sebelum memasukkan ID tayangan untuk verifikasi.
 
 Gangguan sementara saat impor dijadwalkan ulang dengan jeda. File yang berubah setelah ditemukan, tidak memenuhi format, atau tidak memiliki transkrip tidak diunggah. Setelah status gagal permanen, gunakan salinan baru dengan ID file baru setelah memperbaiki penyebabnya. Setelah video masuk antrean publikasi, gunakan tombol pembatalan untuk membatalkan upload. Memindahkan file Drive saja tidak membatalkan antrean.
