@@ -21,16 +21,9 @@ const WORKER_KEYS: WorkerKeySpec[] = [
   { provider: 'api_key_muse_10', name: 'Darma', role: 'Quality Control', envName: 'API_KEY_MUSE_10' },
 ]
 
-const FALLBACK_PROVIDERS = [
-  { provider: 'gemini', label: 'Gemini API (Default Fallback)' },
-  { provider: 'openrouter', label: 'OpenRouter (Fallback)' },
-  { provider: 'anthropic', label: 'Anthropic Claude (Fallback)' },
-] as const
-
 type ProfileData = {
   telegram_id: string
   storage_enabled: boolean
-  openrouter_model: string | null
   credentials: { provider: string }[]
 }
 
@@ -155,61 +148,6 @@ export function Profile({ token }: { token: string }) {
           })}
         </div>
       </section>
-
-      <details className="block">
-        <summary>Fallback Provider Default (Opsional)</summary>
-        <div className="worker-api-grid" style={{ marginTop: 12 }}>
-          {FALLBACK_PROVIDERS.map(item => {
-            const configured = hasKey(item.provider)
-            const busy = busyProvider === item.provider
-            return (
-              <form
-                key={item.provider}
-                className="worker-api-card"
-                onSubmit={(e: FormEvent) => {
-                  e.preventDefault()
-                  void saveKey(item.provider, 'save')
-                }}
-              >
-                <header className="agent-card-head">
-                  <div className="agent-title">
-                    <h3>{item.label}</h3>
-                  </div>
-                  <span className="mono-badge">{configured ? 'TERSIMPAN' : 'BELUM DIISI'}</span>
-                </header>
-                <label>
-                  <span>API Key</span>
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    minLength={8}
-                    maxLength={2048}
-                    disabled={busy || !data?.storage_enabled}
-                    placeholder={configured ? '•••••••• (tersimpan)' : 'Masukkan API key'}
-                    value={draftKeys[item.provider] ?? ''}
-                    onChange={e => setDraftKeys(prev => ({ ...prev, [item.provider]: e.target.value }))}
-                  />
-                </label>
-                <div className="settings-actions">
-                  <button disabled={busy || !data?.storage_enabled || !(draftKeys[item.provider] ?? '').trim()}>
-                    {busy ? 'Menyimpan…' : 'Simpan'}
-                  </button>
-                  {configured && (
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={busy}
-                      onClick={() => void saveKey(item.provider, 'remove')}
-                    >
-                      Hapus
-                    </button>
-                  )}
-                </div>
-              </form>
-            )
-          })}
-        </div>
-      </details>
     </section>
   )
 }
