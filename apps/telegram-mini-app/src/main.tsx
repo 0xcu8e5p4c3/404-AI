@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api, type Resource, type Snapshot } from './api'
 import Chat from './Chat'
@@ -25,46 +25,12 @@ const statusLabel: Record<string, string> = {
   failed: 'ERROR',
 }
 
-type FormValues = Record<string, string>
-function Form({
-  label,
-  send,
-  children,
-}: {
-  label: string
-  send: (values: FormValues) => Promise<void>
-  children: ReactNode
-}) {
-  const [working, setWorking] = useState(false)
-  const [message, setMessage] = useState('')
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    setWorking(true)
-    setMessage('')
-    try {
-      await send(Object.fromEntries([...new FormData(event.currentTarget)].map(([k, v]) => [k, String(v)])))
-      setMessage('Tersimpan.')
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Permintaan gagal.')
-    } finally {
-      setWorking(false)
-    }
-  }
-  return (
-    <form onSubmit={submit}>
-      {children}
-      <button disabled={working}>{working ? 'Memproses…' : label}</button>
-      {message && <p role="status" className="notice">{message}</p>}
-    </form>
-  )
-}
-
 function Opening() {
   return (
-    <div className="opening" role="status" aria-label="Memuat Majelis AI">
+    <div className="opening" role="status" aria-label="Memuat 404 AI">
       <div className="opening-mark" aria-hidden="true">
         <span className="opening-corner" />
-        <strong>MUSE</strong>
+        <strong>404</strong>
         <span className="opening-ai">AI</span>
       </div>
       <div className="opening-progress" aria-hidden="true">
@@ -77,7 +43,6 @@ function Opening() {
 function App() {
   const [token, setToken] = useState('')
   const [opening, setOpening] = useState(true)
-  const [projects, setProjects] = useState<Resource[]>([])
   const [project, setProject] = useState('')
   const [panel, setPanel] = useState<Panel>('Virtual Office')
   const [office, setOffice] = useState<Snapshot>()
@@ -85,7 +50,6 @@ function App() {
   const [chatAgentSlug, setChatAgentSlug] = useState<string | undefined>()
   const [error, setError] = useState('')
   const [connection, setConnection] = useState('Memuat')
-  const [reload, setReload] = useState(0)
   const [motion, setMotion] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   const [expanded, setExpanded] = useState(false)
   const stage = useRef<HTMLDivElement>(null)
@@ -120,8 +84,6 @@ function App() {
     if (expanded && document.fullscreenElement === stage.current) await document.exitFullscreen().catch(() => {})
     if (!expanded && stage.current?.requestFullscreen) await stage.current.requestFullscreen().catch(() => {})
   }
-
-  const refresh = () => setReload(n => n + 1)
 
   useEffect(() => {
     const web = window.Telegram?.WebApp
@@ -164,15 +126,19 @@ function App() {
     }
   }, [])
 
+  // Auto-resolve the single 404 AI office (no room selector needed)
   useEffect(() => {
     if (!token) return
     let current = true
     void api<{ items: Resource[] }>('/projects', token)
-      .then(data => {
-        if (current) {
-          setProjects(data.items)
-          setProject(old => old || data.items[0]?.id || '')
+      .then(async data => {
+        if (!current) return
+        if (data.items[0]?.id) {
+          setProject(data.items[0].id)
+          return
         }
+        const created = await api<Resource>('/projects', token, { name: '404 AI Office' })
+        if (current) setProject(created.id)
       })
       .catch(problem => {
         if (current) setError(problem.message)
@@ -180,7 +146,7 @@ function App() {
     return () => {
       current = false
     }
-  }, [token, reload])
+  }, [token])
 
   useEffect(() => {
     if (!token || !project || !['Virtual Office', 'Grup Chat'].includes(panel)) return
@@ -246,86 +212,43 @@ function App() {
   return (
     <div className="shell">
       <header className="app-bar">
-        <span className="brand-wordmark" aria-label="Muse AI Virtual Office">
-          MUSE<span>AI</span>
+        <span className="brand-wordmark" aria-label="404 AI">
+          404<span>AI</span>
         </span>
       </header>
 
       <main>
         <header className="top">
           <div>
-            <p>Virtual Office · Grup Chat · API Pekerja</p>
-            <h1>{token ? panel : 'Muse AI Virtual Office'}</h1>
+            <p>Virtual Office · Grup Chat · Weekly Report · API Pekerja</p>
+            <h1>{token ? panel : '404 AI Virtual Office'}</h1>
           </div>
-          {token && (
-            <label className="selector">
-              Ruang Kantor
-              <select value={project} onChange={event => setProject(event.target.value)}>
-                <option value="">Pilih kantor</option>
-                {projects.map(item => (
-                  <option key={item.id} value={item.id}>
-                    {String(item.name)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
         </header>
 
         {error && <p className="error" role="alert">{error}</p>}
 
         {!token ? (
           <section className="welcome">
-            <span className="mark">MUSE AI</span>
-            <p>Buka Mini App dari bot Telegram untuk masuk sebagai Owner, memantau Virtual Office, dan mengelola API masing-masing pekerja.</p>
+            <span className="mark">404 AI</span>
+            <p>Buka Mini App dari bot Telegram 404 AI untuk masuk sebagai Owner, memantau Virtual Office 3D, dan mengelola API masing-masing pekerja.</p>
           </section>
         ) : (
           <>
-            {panel === 'API Pekerja' && (
-              <>
-                <Profile token={token} />
-                <details className="block">
-                  <summary>Buat Ruang Kantor Baru</summary>
-                  <Form
-                    label="Buat kantor"
-                    send={async values => {
-                      await api('/projects', token, values)
-                      refresh()
-                    }}
-                  >
-                    <label>
-                      Nama kantor
-                      <input required name="name" type="text" placeholder="Contoh: Kantor Muse AI" />
-                    </label>
-                  </Form>
-                </details>
-              </>
-            )}
+            {panel === 'API Pekerja' && <Profile token={token} />}
 
             {!project && panel !== 'API Pekerja' && (
               <section className="block">
-                <h2>Buat Ruang Kantor</h2>
-                <Form
-                  label="Buat kantor"
-                  send={async values => {
-                    await api('/projects', token, values)
-                    refresh()
-                  }}
-                >
-                  <label>
-                    Nama kantor
-                    <input required name="name" type="text" placeholder="Contoh: Kantor Muse AI" />
-                  </label>
-                </Form>
+                <h2>Menyiapkan Kantor 404 AI…</h2>
+                <p>Memuat ruang kerja dan 12 pekerja AI.</p>
               </section>
             )}
 
             {project && panel === 'Virtual Office' && (
               <>
-                <section className="office-console" aria-label="Virtual Office Muse AI">
+                <section className="office-console" aria-label="Virtual Office 3D 404 AI">
                   <div ref={stage} className={expanded ? 'office-stage is-expanded' : 'office-stage'}>
                     <div className="office-toolbar">
-                      <h2>Denah Virtual Office (12 Pekerja)</h2>
+                      <h2>Virtual Office 3D (12 Pekerja)</h2>
                       <div className="office-tools">
                         <button
                           type="button"
