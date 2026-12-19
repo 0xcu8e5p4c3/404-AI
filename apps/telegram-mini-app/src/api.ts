@@ -2,7 +2,7 @@ export type Resource = Record<string,unknown> & {id:string}
 export type AgentStatus = 'ONLINE' | 'THINKING' | 'WORKING' | 'REVIEWING' | 'RENDERING' | 'IDLE' | 'ERROR'
 export type Employee = {
   id:string;slug:string;name:string;role:string;status:string;task_id:string|null;task_title:string|null;
-  desk_slot:number|null;has_api_key:boolean;agent_status?:AgentStatus;
+  desk_slot:number|null;has_api_key:boolean;base_url?:string|null;model?:string|null;agent_status?:AgentStatus;
   enabled?:boolean;assigned?:boolean;permissions?:string[]
 }
 export type Snapshot = {project:{id:string;name:string;paused_at:string|null};employees:Employee[];

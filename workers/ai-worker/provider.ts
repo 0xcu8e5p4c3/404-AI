@@ -53,18 +53,10 @@ export type Muse2ApiProviderOptions = {
 }
 
 // Muse2API adalah satu-satunya provider LLM, melalui endpoint
-// OpenAI-compatible. Endpoint dan model berasal dari environment AI worker;
-// API key tetap milik masing-masing pekerja (diisi Owner saat add pekerja,
-// tersimpan terenkripsi) — tidak ada key bersama dari environment dan tidak
-// ada fallback antar-pekerja/provider.
-export function muse2ApiConfigFromEnv(
-  env: Record<string, unknown> = process.env,
-): Muse2ApiConfig {
-  return {
-    baseUrl: typeof env.MUSE2API_BASE_URL === 'string' ? env.MUSE2API_BASE_URL : undefined,
-    model: typeof env.MUSE2API_MODEL === 'string' ? env.MUSE2API_MODEL : undefined,
-  }
-}
+// OpenAI-compatible. Base URL, API key, dan Model adalah konfigurasi
+// masing-masing pekerja (diinput Owner per pekerja di tab Pekerja; API key
+// tersimpan terenkripsi) — tidak ada konfigurasi bersama dari environment
+// dan tidak ada fallback antar-pekerja/provider/env.
 
 // Normalisasi base URL menjadi endpoint Chat Completions dengan tepat satu
 // segmen /v1. Contoh yang diterima:
@@ -266,10 +258,11 @@ export class Muse2ApiProvider implements DraftProvider {
   }
 }
 
-// Provider untuk satu pekerja dari API key miliknya sendiri. Tanpa key,
-// hasilnya undefined — fail-closed (NO_PROVIDER), tanpa fallback. Bila key
-// ada tetapi konfigurasi Muse2API belum lengkap, draft() gagal tertutup
-// dengan PROVIDER_NOT_CONFIGURED sebelum fetch apa pun dilakukan.
+// Provider untuk satu pekerja dari Base URL + API key + Model miliknya
+// sendiri. Tanpa key, hasilnya undefined — fail-closed (NO_PROVIDER),
+// tanpa fallback. Bila key ada tetapi Base URL/Model pekerja belum
+// lengkap, draft() gagal tertutup dengan PROVIDER_NOT_CONFIGURED sebelum
+// fetch apa pun dilakukan.
 export function muse2ApiProviderForWorker(
   apiKey: string | undefined,
   config: Muse2ApiConfig,

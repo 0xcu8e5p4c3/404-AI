@@ -36,10 +36,11 @@ export function registerEmployees(app: FastifyInstance, pool: pg.Pool, ownerId: 
       await requireRow(client,'select id from nexus.projects where id=$1',[project_id])
       const { rows } = await client.query<{
         id:string;slug:string;name:string;role:string;desk_slot:number|null;has_api_key:boolean
+        base_url:string|null;model:string|null
         enabled:boolean;assigned:boolean;permissions:string[]
       }>(
         `select e.id,e.slug,e.name,e.role,e.desk_slot,
-         e.api_key_ciphertext is not null as has_api_key,
+         e.api_key_ciphertext is not null as has_api_key,e.base_url,e.model,
          e.enabled,coalesce(a.enabled,false) assigned,
          coalesce(a.permissions,array[]::text[]) permissions
          from nexus.employees e

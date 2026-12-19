@@ -9,27 +9,61 @@ import { ownerHttp } from './owner-http.js'
 import { encryptSecret, workerKeyAad } from './profile-secrets.js'
 
 // Pekerja bebas/dinamis: Owner add pekerja dengan nama + deskripsi +
-// API key. Nama/deskripsi hanya tampilan aplikasi — tidak ada persona dan
-// tidak memengaruhi agent. Maksimal 15 pekerja aktif, masing-masing
-// menempati satu slot meja tetap (1..15) di Virtual Office. Kantor mulai
-// kosong; setiap add memunculkan satu pekerja.
+// konfigurasi Muse2API pekerja itu sendiri (Base URL + API key + Model,
+// diinput per pekerja — bukan environment global). Nama/deskripsi hanya
+// tampilan aplikasi — tidak ada persona dan tidak memengaruhi agent.
+// Maksimal 15 pekerja aktif, masing-masing menempati satu slot meja tetap
+// (1..15) di Virtual Office. Kantor mulai kosong; setiap add memunculkan
+// satu pekerja.
 export const MAX_WORKERS = 15
+
+// Base URL Muse2API pekerja: URL http/https valid tanpa credential di
+// dalam URL. Disimpan apa adanya setelah trim; normalisasi /v1 (tepat satu
+// kali) dilakukan AI worker saat pemanggilan.
+const baseUrlInput = z
+  .string()
+  .trim()
+  .min(1)
+  .max(500)
+  .refine(value => {
+    try {
+      const url = new URL(value)
+      return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password
+    } catch {
+      return false
+    }
+  }, { message: 'Base URL harus URL http/https yang valid tanpa credential di dalam URL.' })
+
+const modelInput = z.string().trim().min(1).max(200)
+const apiKeyInput = z.string().trim().min(8).max(500).regex(/^[\x21-\x7e]+$/)
 
 export const workerCreateInput = z.strictObject({
   name: z.string().trim().min(1).max(60),
   description: z.string().trim().min(1).max(200),
-  api_key: z.string().trim().min(8).max(500).regex(/^[\x21-\x7e]+$/),
+  base_url: baseUrlInput,
+  api_key: apiKeyInput,
+  model: modelInput,
 })
 
 export const workerPatchInput = z
   .strictObject({
     name: z.string().trim().min(1).max(60).optional(),
     description: z.string().trim().min(1).max(200).optional(),
-    api_key: z.string().trim().min(8).max(500).regex(/^[\x21-\x7e]+$/).optional(),
+    base_url: baseUrlInput.optional(),
+    api_key: apiKeyInput.optional(),
+    model: modelInput.optional(),
   })
-  .refine(input => input.name !== undefined || input.description !== undefined || input.api_key !== undefined, {
-    message: 'Tidak ada perubahan.',
-  })
+  .refine(
+    input =>
+      input.name !== undefined ||
+      input.description !== undefined ||
+      input.base_url !== undefined ||
+      input.api_key !== undefined ||
+      input.model !== undefined,
+    {
+      message: 'Tidak ada perubahan.',
+    },
+  )
 
 /** Slot meja bebas terendah (1..15), atau null bila kantor penuh. */
 export function pickDeskSlot(usedSlots: number[]): number | null {
@@ -49,16 +83,22 @@ type WorkerRow = {
   role: string
   desk_slot: number | null
   has_api_key: boolean
+  // Base URL + Model bukan secret: boleh dikembalikan untuk form edit.
+  // API key tidak pernah dikembalikan, hanya has_api_key.
+  base_url: string | null
+  model: string | null
   enabled: boolean
 }
 
-const workerView = (row: WorkerRow) => ({
+export const workerView = (row: WorkerRow) => ({
   id: row.id,
   slug: row.slug,
   name: row.name,
   role: row.role,
   desk_slot: row.desk_slot,
   has_api_key: row.has_api_key,
+  base_url: row.base_url,
+  model: row.model,
   enabled: row.enabled,
   assigned: true,
 })
@@ -111,10 +151,10 @@ export function registerWorkers(app: FastifyInstance, pool: pg.Pool, ownerId: st
       const ciphertext = encryptSecret(input.api_key, key, workerKeyAad(actor, workerId))
       const { rows } = await client.query<WorkerRow>(
         `insert into nexus.employees
-           (id, slug, name, role, enabled, agent_type, sort_order, is_majelis, is_custom, desk_slot, api_key_ciphertext)
-         values ($1, $2, $3, $4, true, 'llm', $5, false, true, $5, $6)
-         returning id, slug, name, role, desk_slot, api_key_ciphertext is not null as has_api_key, enabled`,
-        [workerId, slug, input.name, input.description, deskSlot, ciphertext],
+           (id, slug, name, role, enabled, agent_type, sort_order, is_majelis, is_custom, desk_slot, api_key_ciphertext, base_url, model)
+         values ($1, $2, $3, $4, true, 'llm', $5, false, true, $5, $6, $7, $8)
+         returning id, slug, name, role, desk_slot, api_key_ciphertext is not null as has_api_key, base_url, model, enabled`,
+        [workerId, slug, input.name, input.description, deskSlot, ciphertext, input.base_url, input.model],
       )
       await client.query(
         `insert into nexus.employee_assignments(project_id, employee_id, enabled, permissions)
@@ -142,14 +182,18 @@ export function registerWorkers(app: FastifyInstance, pool: pg.Pool, ownerId: st
         `update nexus.employees set
            name = coalesce($2, name),
            role = coalesce($3, role),
-           api_key_ciphertext = coalesce($4, api_key_ciphertext)
+           api_key_ciphertext = coalesce($4, api_key_ciphertext),
+           base_url = coalesce($5, base_url),
+           model = coalesce($6, model)
          where id = $1 and is_custom and enabled
-         returning id, slug, name, role, desk_slot, api_key_ciphertext is not null as has_api_key, enabled`,
+         returning id, slug, name, role, desk_slot, api_key_ciphertext is not null as has_api_key, base_url, model, enabled`,
         [
           id,
           input.name ?? null,
           input.description ?? null,
           input.api_key === undefined ? null : encryptSecret(input.api_key, profileKey!, workerKeyAad(actor, id)),
+          input.base_url ?? null,
+          input.model ?? null,
         ],
       )
       if (!rows[0]) throw new ApiError(404, 'NOT_FOUND', 'Pekerja tidak ditemukan.')

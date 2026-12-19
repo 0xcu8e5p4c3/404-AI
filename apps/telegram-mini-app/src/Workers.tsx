@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, apiWithMethod, type Employee } from './api'
 
-// Tab Pekerja: add pekerja bebas (nama + deskripsi + API key), maksimal 15.
-// Setiap pekerja yang di-add langsung muncul di mejanya di Virtual Office.
+// Tab Pekerja: add pekerja bebas (nama + deskripsi + Base URL, API key,
+// dan Model Muse2API pekerja itu sendiri), maksimal 15. Setiap pekerja
+// yang di-add langsung muncul di mejanya di Virtual Office.
 // Nama/deskripsi hanya tampilan aplikasi — tidak ada persona dan tidak
 // memengaruhi agent. API key tidak pernah ditampilkan lagi setelah disimpan.
 export const MAX_WORKERS = 15
@@ -28,15 +29,20 @@ function WorkerCard({
 }) {
   const [name, setName] = useState(worker.name)
   const [description, setDescription] = useState(worker.role)
+  const [baseUrl, setBaseUrl] = useState(worker.base_url ?? '')
   const [apiKey, setApiKey] = useState('')
+  const [model, setModel] = useState(worker.model ?? '')
   const [busy, setBusy] = useState(false)
+  const configIncomplete = !worker.base_url || !worker.model
 
   async function save(event: FormEvent) {
     event.preventDefault()
-    const patch: { name?: string; description?: string; api_key?: string } = {}
+    const patch: { name?: string; description?: string; base_url?: string; api_key?: string; model?: string } = {}
     if (name.trim() && name.trim() !== worker.name) patch.name = name.trim()
     if (description.trim() && description.trim() !== worker.role) patch.description = description.trim()
+    if (baseUrl.trim() && baseUrl.trim() !== (worker.base_url ?? '')) patch.base_url = baseUrl.trim()
     if (apiKey.trim()) patch.api_key = apiKey.trim()
+    if (model.trim() && model.trim() !== (worker.model ?? '')) patch.model = model.trim()
     if (!Object.keys(patch).length) {
       onError('Tidak ada perubahan untuk disimpan.')
       return
@@ -95,6 +101,19 @@ function WorkerCard({
         <input value={description} maxLength={200} disabled={busy} onChange={e => setDescription(e.target.value)} />
       </label>
       <label>
+        <span>Base URL (Muse2API)</span>
+        <input
+          type="url"
+          inputMode="url"
+          autoComplete="off"
+          maxLength={500}
+          disabled={busy}
+          placeholder="https://your-muse2api-domain.com"
+          value={baseUrl}
+          onChange={e => setBaseUrl(e.target.value)}
+        />
+      </label>
+      <label>
         <span>API key baru (kosongkan bila tidak diganti)</span>
         <input
           type="password"
@@ -107,6 +126,22 @@ function WorkerCard({
           onChange={e => setApiKey(e.target.value)}
         />
       </label>
+      <label>
+        <span>Model</span>
+        <input
+          autoComplete="off"
+          maxLength={200}
+          disabled={busy}
+          placeholder="your-model-name"
+          value={model}
+          onChange={e => setModel(e.target.value)}
+        />
+      </label>
+      {configIncomplete && (
+        <p className="display-name-note">
+          Base URL/Model pekerja ini belum lengkap. Isi keduanya lalu Simpan agar pekerja bisa membalas chat.
+        </p>
+      )}
       <div className="settings-actions">
         <button disabled={busy}>{busy ? 'Menyimpan…' : 'Simpan'}</button>
         <button type="button" className="secondary" disabled={busy} onClick={() => void remove()}>
@@ -122,7 +157,9 @@ export function Workers({ token, project }: { token: string; project: string }) 
   const [storageEnabled, setStorageEnabled] = useState<boolean>()
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
+  const [baseUrl, setBaseUrl] = useState('')
   const [apiKey, setApiKey] = useState('')
+  const [model, setModel] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -162,11 +199,15 @@ export function Workers({ token, project }: { token: string; project: string }) 
       const created = await api<Employee>(`/projects/${project}/workers`, token, {
         name: name.trim(),
         description: description.trim(),
+        base_url: baseUrl.trim(),
         api_key: apiKey.trim(),
+        model: model.trim(),
       })
       setName('')
       setDescription('')
+      setBaseUrl('')
       setApiKey('')
+      setModel('')
       await refresh()
       setMessage(`Pekerja ${created.name} ditambahkan di meja ${created.desk_slot ?? '-'} dan sudah muncul di Virtual Office.`)
     } catch (err) {
@@ -181,9 +222,9 @@ export function Workers({ token, project }: { token: string; project: string }) 
       <section className="block">
         <h2>Pekerja ({workers.length}/{MAX_WORKERS})</h2>
         <p>
-          Kantor mulai kosong. Setiap pekerja yang kamu add (nama, deskripsi, dan API key-nya sendiri) langsung
-          muncul di mejanya di Virtual Office dan bisa diajak chat. Nama dan deskripsi hanya tampilan aplikasi —
-          tidak ada persona dan tidak memengaruhi agent.
+          Kantor mulai kosong. Setiap pekerja yang kamu add (nama, deskripsi, serta Base URL, API key, dan Model
+          Muse2API-nya sendiri) langsung muncul di mejanya di Virtual Office dan bisa diajak chat. Nama dan
+          deskripsi hanya tampilan aplikasi — tidak ada persona dan tidak memengaruhi agent.
         </p>
         {storageEnabled === false && (
           <p className="error">Aktifkan penyimpanan kunci dengan mengisi PROFILE_ENCRYPTION_KEY di backend.</p>
@@ -216,7 +257,21 @@ export function Workers({ token, project }: { token: string; project: string }) 
             />
           </label>
           <label>
-            API key (Muse AI)
+            Base URL (Muse2API)
+            <input
+              type="url"
+              inputMode="url"
+              autoComplete="off"
+              maxLength={500}
+              required
+              disabled={busy || full}
+              placeholder="https://your-muse2api-domain.com"
+              value={baseUrl}
+              onChange={e => setBaseUrl(e.target.value)}
+            />
+          </label>
+          <label>
+            API key (Muse2API)
             <input
               type="password"
               autoComplete="off"
@@ -229,9 +284,21 @@ export function Workers({ token, project }: { token: string; project: string }) 
               onChange={e => setApiKey(e.target.value)}
             />
           </label>
+          <label>
+            Model
+            <input
+              autoComplete="off"
+              maxLength={200}
+              required
+              disabled={busy || full}
+              placeholder="your-model-name"
+              value={model}
+              onChange={e => setModel(e.target.value)}
+            />
+          </label>
           {full && <p className="display-name-note">Sudah maksimal {MAX_WORKERS} pekerja. Hapus pekerja lain dulu untuk add lagi.</p>}
           <div className="settings-actions">
-            <button disabled={busy || full || !name.trim() || !description.trim() || apiKey.trim().length < 8}>
+            <button disabled={busy || full || !name.trim() || !description.trim() || !baseUrl.trim() || apiKey.trim().length < 8 || !model.trim()}>
               {busy ? 'Menambah…' : 'Add Pekerja'}
             </button>
           </div>
