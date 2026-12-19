@@ -33,7 +33,7 @@ type GroupMessage = {
   created_at: string
 }
 
-type PendingRun = { id: string; name: string; room: string }
+type PendingRun = { id: string; name: string; room: string; since: number; status?: string }
 
 // Bubble Owner yang ditampilkan seketika saat kirim, sebelum pesan yang
 // sama kembali dari server lewat polling. baseline = jumlah pesan Owner
@@ -43,8 +43,8 @@ type PendingRun = { id: string; name: string; room: string }
 type OptimisticMessage = { id: string; room: string; body: string; baseline: number }
 
 const failure: Record<string, string> = {
-  NO_PROVIDER: 'API key pekerja ini belum terpasang atau tidak terbaca. Periksa di tab Pekerja, lalu jalankan AI worker.',
-  USAGE_LIMIT: 'Batas panggilan AI tercapai atau masih 0.',
+  NO_PROVIDER: 'API key pekerja ini belum terpasang atau tidak terbaca. Periksa di tab Pekerja dan pastikan PROFILE_ENCRYPTION_KEY terpasang di service backend.',
+  USAGE_LIMIT: 'Batas panggilan AI tercapai atau masih 0. Atur AI_DAILY_CALL_LIMIT dan AI_MONTHLY_CALL_LIMIT lebih besar dari 0 di environment service backend, lalu deploy ulang.',
   PROVIDER_NOT_CONFIGURED: 'Base URL/Model/API key pekerja ini belum lengkap. Lengkapi di tab Pekerja.',
   PROVIDER_UNAUTHORIZED: 'API key pekerja ini tidak valid.',
   PROVIDER_FORBIDDEN: 'Akses API ditolak. Periksa API key/izin pekerja ini.',
@@ -88,6 +88,7 @@ export default function Chat({
   const [optimistic, setOptimistic] = useState<OptimisticMessage[]>([])
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
+  const [now, setNow] = useState(() => Date.now())
   const feed = useRef<HTMLDivElement>(null)
   const followLatest = useRef(true)
   const openedInitial = useRef(false)
@@ -144,6 +145,14 @@ export default function Chat({
             })),
           )
           if (!active) return
+          // Simpan status terakhir tiap run agar indikator bisa membedakan
+          // "masih antre" (AI worker belum memproses) dari "sedang membalas".
+          setPending(rows =>
+            rows.map(row => {
+              const found = statuses.find(item => item.run.id === row.id)
+              return found?.status ? { ...row, status: found.status.status } : row
+            }),
+          )
           const finished = statuses.filter(
             item => item.status && !['queued', 'running'].includes(item.status.status),
           )
@@ -169,6 +178,14 @@ export default function Chat({
       clearTimeout(timer)
     }
   }, [project, token, pending])
+
+  // Detak jam selama ada run menunggu, agar indikator antre >60 detik
+  // muncul tanpa menunggu polling berikutnya.
+  useEffect(() => {
+    if (!pending.length) return
+    const timer = window.setInterval(() => setNow(Date.now()), 5000)
+    return () => window.clearInterval(timer)
+  }, [pending.length])
 
   const visiblePrivate = worker
     ? privateMessages.filter(message => message.slug === worker.slug && message.title !== 'Grup Chat')
@@ -205,9 +222,13 @@ export default function Chat({
 
   async function send(event: FormEvent) {
     event.preventDefault()
+    // Diagnostik jalur kirim (tanpa isi pesan): handler -> validasi ->
+    // request ke backend -> run antre -> AI worker -> Muse2API.
+    console.info('[CHAT] Send handler triggered')
     const message = text.trim()
     if (!message || busy || waiting || !workers.length) return
     if (!isGroup && !worker) return
+    console.info(`[CHAT] User message validated room=${isGroup ? 'group' : 'private'}`)
     setBusy(true)
     setNotice('')
     // Pesan Owner langsung tampil sebagai bubble lokal; tombol kirim dan
@@ -219,15 +240,23 @@ export default function Chat({
     ])
     followLatest.current = true
     setText('')
+    console.info('[CHAT] API request started')
     try {
       if (isGroup) {
         const result = await api<{
           message_id: string
           dispatched: { worker_id: string; name: string; run_id: string }[]
         }>('/projects/' + project + '/group-chat/messages', token, { text: message })
+        console.info(`[CHAT] Backend dispatch diterima target=${result.dispatched.length} status=queued`)
         setPending(rows => [
           ...rows,
-          ...result.dispatched.map(item => ({ id: item.run_id, name: item.name, room: 'group' })),
+          ...result.dispatched.map(item => ({
+            id: item.run_id,
+            name: item.name,
+            room: 'group',
+            since: Date.now(),
+            status: 'queued',
+          })),
         ])
       } else {
         const target = worker!
@@ -245,7 +274,11 @@ export default function Chat({
           mode: 'chat',
           text: message,
         })
-        setPending(rows => [...rows, { id: next.id, name: target.name, room: target.id }])
+        console.info('[CHAT] Backend dispatch diterima target=1 status=queued')
+        setPending(rows => [
+          ...rows,
+          { id: next.id, name: target.name, room: target.id, since: Date.now(), status: 'queued' },
+        ])
       }
       followLatest.current = true
     } catch (error) {
@@ -397,11 +430,24 @@ export default function Chat({
             </div>
           ))}
 
-          {waiting && (
-            <p className="log-status bubble-waiting" role="status">
-              {roomPending.map(run => run.name).join(', ')} sedang membalas…
-            </p>
-          )}
+          {waiting &&
+            (() => {
+              // Antre >60 detik tanpa diambil AI worker hampir pasti berarti
+              // worker tidak memproses (service mati/baru bangun/budget 0),
+              // bukan agent yang lambat — katakan apa adanya.
+              const stuck = roomPending.filter(
+                run => run.status !== 'running' && now - run.since > 60_000,
+              )
+              return (
+                <p className="log-status bubble-waiting" role="status">
+                  {stuck.length
+                    ? `Menunggu AI worker memproses… (${stuck.map(run => run.name).join(', ')} masih antre ` +
+                      `${Math.floor((now - Math.min(...stuck.map(run => run.since))) / 1000)} detik. ` +
+                      'Pastikan service backend berjalan dan AI_DAILY_CALL_LIMIT/AI_MONTHLY_CALL_LIMIT lebih besar dari 0.)'
+                    : `${roomPending.map(run => run.name).join(', ')} sedang membalas…`}
+                </p>
+              )
+            })()}
         </div>
 
         <form className="bubble-composer" onSubmit={send}>

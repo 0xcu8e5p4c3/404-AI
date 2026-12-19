@@ -187,6 +187,9 @@ export function registerEmployees(app: FastifyInstance, pool: pg.Pool, ownerId: 
           { employee:worker.rows[0], skills:skills.rows, history:history.rows.reverse(), text:input.text, ...(isChat ? {purpose: 'chat'} : {}) }])
       await taskEvent(client,actor,task,'task.dispatched')
       await audit(client,actor,conversation.project_id,'employee.dispatched',run.id,request.id)
+      // Diagnostik jalur request (tanpa isi pesan/API key): run antre di
+      // sini, lalu AI worker yang mengambilnya dan memanggil Muse2API.
+      console.log(`[chat] dispatch run dibuat purpose=${isChat ? 'chat' : 'draft'} target=1 run=${run.id} status=queued`)
       return run
     })
   })

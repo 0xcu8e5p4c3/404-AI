@@ -15,6 +15,24 @@ Render Free menjalankan HTTP API dan endpoint Telegram. Build dan start command 
 
 Pisahkan secret development, testing dan production. Gunakan deployment stateless dengan environment validation saat start, log JSON yang disanitasi, request ID, readiness timeout dan shutdown yang mengakhiri koneksi secara wajar. Siapkan rollback aplikasi, migration kompatibel dan prosedur pemulihan data. Catat versi proses, worker dan FFmpeg saat uji.
 
+## AI worker tertanam (satu web service Render)
+
+`render.yaml` hanya mendefinisikan satu web service dengan start command `npm start` (backend API). Sejak perbaikan jalur Muse2API, **loop AI worker berjalan tertanam di proses backend yang sama**, jadi service tunggal itu juga memproses antrean `employee_runs` dan mengirim request chat/grup/Report ke Muse2API. Tanpa loop ini run antre selamanya dan tidak ada request yang sampai ke Muse2API. Klaim run memakai `skip locked` + lease, sehingga aman bila worker mandiri ikut berjalan.
+
+Env wajib di web service tersebut (lihat `render.yaml`, nilai secret diisi di dashboard Render, bukan di repo):
+
+| Env | Keterangan |
+| --- | --- |
+| `DATABASE_URL` | Login aplikasi khusus (`nexus_api`), bukan role yang melewati RLS |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_OWNER_ID` | Bot dan Owner Mini App |
+| `PROFILE_ENCRYPTION_KEY` | 64 hex; mendekripsi API key pekerja dari database. Tanpa ini request tidak terkirim (`NO_PROVIDER`) |
+| `AI_DAILY_CALL_LIMIT`, `AI_MONTHLY_CALL_LIMIT` | **Harus lebih besar dari 0.** Nilai 0/kosong berarti semua run gagal `USAGE_LIMIT` sebelum request terkirim (fail-closed; log start memberi peringatan keras) |
+| `AI_WORKER_EMBEDDED` | `true` (default). `false` hanya bila menjalankan `npm run worker:ai` sebagai proses terpisah — worker terpisah itu lalu wajib memakai `DATABASE_URL`, `TELEGRAM_OWNER_ID`, `PROFILE_ENCRYPTION_KEY` yang sama dan batas panggilan > 0 |
+
+Base URL, API key, dan Model Muse2API **bukan** environment: ketiganya diinput per pekerja di tab Pekerja Mini App (API key tersimpan terenkripsi). Pekerja yang ketiganya belum lengkap gagal `PROVIDER_NOT_CONFIGURED` sebelum request. Log backend menunjukkan tahapannya: `[ai-worker] loop dimulai …`, `[chat] dispatch run dibuat …`, lalu log provider (endpoint, model, status HTTP, panjang jawaban) dan `[ai-worker] jawaban tersimpan …` — tanpa API key.
+
+Catatan Render Free: service bisa tidur saat idle; request pertama membangunkan service (cold start), loop AI worker ikut mulai lagi dan mengambil run yang antre.
+
 ## Worker lokal
 
 - Claim via API dengan prioritas, dependensi selesai, project aktif, capability cocok, dan waktu eligible. Transaksi menetapkan lease dan attempt unik. Worker mengirim heartbeat secara berkala sebelum TTL dan menghentikan settlement saat lease hilang.

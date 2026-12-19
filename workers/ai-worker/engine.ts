@@ -84,6 +84,14 @@ export class EmployeeEngine {
         }
         reason = 'USAGE_LIMIT'
       }
+      // Kegagalan sebelum fetch ke Muse2API: catat alasannya agar jelas
+      // request berhenti di sini, bukan di provider. Tanpa API key.
+      console.error(
+        `[ai-worker] run gagal sebelum request purpose=${run.input.purpose ?? 'draft'} run=${run.id} alasan=${reason}` +
+          (reason === 'USAGE_LIMIT'
+            ? ` budget_harian=${this.budget.daily} budget_bulanan=${this.budget.monthly} (keduanya harus > 0)`
+            : ''),
+      )
       await this.review(client,run,null,reason)
       return {done:true} as const
     },this.actor)

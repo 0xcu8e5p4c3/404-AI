@@ -169,6 +169,12 @@ export function registerGroupChat(app: FastifyInstance, pool: pg.Pool, ownerId: 
         dispatched.push({ worker_id: worker.id, name: worker.name, run_id: run.id })
       }
       await audit(client, actor, projectId, 'group_chat.message', message.id, request.id)
+      // Diagnostik jalur request (tanpa isi pesan/API key): run antre di
+      // sini, lalu AI worker yang mengambilnya dan memanggil Muse2API.
+      console.log(
+        `[chat] dispatch run dibuat purpose=group target=${dispatched.length} ` +
+          `run=${dispatched.map(item => item.run_id).join(',')} status=queued`,
+      )
       return { message_id: message.id, dispatched }
     })
   })
