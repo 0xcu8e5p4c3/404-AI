@@ -112,7 +112,7 @@ export class EmployeeEngine {
   }
 
   private async review(client: pg.PoolClient, run: Run, draft: string | null, reason: string | null) {
-    const isChat=run.input.purpose==='chat'||run.input.purpose==='report'
+    const isChat=run.input.purpose==='chat'||run.input.purpose==='report'||run.input.purpose==='group'
     const status=isChat?(draft?'completed':'failed'):'awaiting_approval'
     await client.query(
       `update nexus.employee_runs set status=$4,output=$2,review_reason=$3,
@@ -122,7 +122,13 @@ export class EmployeeEngine {
        where id=$1 and status in ('queued','in_progress') returning *`,[run.task_id,status])
     if (!task.rows[0]) throw new Error('TASK_STATE_MISMATCH')
     await taskEvent(client,this.actor,task.rows[0],`task.${status}`)
-    if (draft) {
+    if (draft && run.input.purpose === 'group') {
+      // Balasan grup masuk timeline grup bersama, bukan chat pribadi.
+      await client.query(
+        "insert into nexus.group_chat_messages(project_id,sender,worker_id,body) values($1,'worker',$2,$3)",
+        [run.project_id, run.employee_id, draft],
+      )
+    } else if (draft) {
       const msg = await client.query<{ id: string }>(
         "insert into nexus.messages(project_id,conversation_id,user_id,sender,body) values($1,$2,$3,'employee',$4) returning id",
         [run.project_id, run.conversation_id, this.actor, draft],
