@@ -25,6 +25,11 @@ type Message = {
 const failure: Record<string, string> = {
   NO_PROVIDER: 'API key pekerja ini belum terpasang atau tidak terbaca. Periksa di tab Pekerja, lalu jalankan AI worker.',
   USAGE_LIMIT: 'Batas panggilan AI tercapai atau masih 0.',
+  PROVIDER_NOT_CONFIGURED: 'MUSE2API_BASE_URL/MUSE2API_MODEL belum diatur di AI worker.',
+  PROVIDER_UNAUTHORIZED: 'API key pekerja ini tidak valid.',
+  PROVIDER_FORBIDDEN: 'Akses API ditolak. Periksa API key/izin pekerja ini.',
+  PROVIDER_RATE_LIMITED: 'Rate limit tercapai, coba lagi nanti.',
+  PROVIDER_TIMEOUT: 'Koneksi ke provider timeout/terputus, coba lagi.',
   PROVIDER_UNAVAILABLE: 'Provider gagal menjawab. Periksa API key atau kuota pekerja ini.',
 }
 
