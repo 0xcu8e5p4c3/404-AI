@@ -18,26 +18,25 @@ export class EmployeeEngine {
     private budget: Budget,
     private resolveWorkerProvider?: (
       employeeId: string,
+      client: pg.PoolClient,
     ) => Promise<DraftProvider | ProviderResolutionFailure | undefined>,
   ) {}
 
   async processOne(signal: AbortSignal) {
     const work = await transaction(this.pool, async client => {
-      // Lock the project first so dispatch, assignment, approval, and worker settlement share the same order.
-      const { rows } = await client.query<{id:string}>(
-        `select p.id from nexus.projects p where p.archived_at is null and p.paused_at is null
-         and exists(select 1 from nexus.employee_runs r where r.project_id=p.id and r.owner_id=$1
-           and (r.status='queued' or (r.status='running' and r.lease_expires_at<=now())))
-         order by (select min(r.created_at) from nexus.employee_runs r where r.project_id=p.id and r.owner_id=$1
-           and (r.status='queued' or (r.status='running' and r.lease_expires_at<=now())))
-         limit 1 for update of p skip locked`,[this.actor])
-      if (!rows[0]) return null
+      // Klaim run tertua langsung dari antrean. Query lama mengunci baris
+      // project dulu (skip locked) sebelum mengambil run; bila baris itu
+      // terkunci transaksi lain, antrean tidak pernah terambil tanpa jejak.
+      // Mengunci baris run-nya saja cukup untuk mencegah request ganda.
       const {rows:runs} = await client.query<Run>(
-        `select * from nexus.employee_runs where project_id=$1 and owner_id=$2
-           and (status='queued' or (status='running' and lease_expires_at<=now()))
-         order by created_at,id limit 1 for update`,[rows[0].id,this.actor])
+        `select r.* from nexus.employee_runs r
+         join nexus.projects p on p.id = r.project_id
+         where r.owner_id=$1 and p.archived_at is null and p.paused_at is null
+           and (r.status='queued' or (r.status='running' and r.lease_expires_at<=now()))
+         order by r.created_at,r.id limit 1 for update of r skip locked`,[this.actor])
       const run = runs[0]
       if (!run) return null
+      console.log(`[ai-worker] run terambil purpose=${run.input.purpose ?? 'draft'} run=${run.id} status=${run.status}`)
       if (run.status === 'running') {
         await client.query("update nexus.ai_usage set state='failed' where run_id=$1 and state='reserved'",[run.id])
         await this.review(client,run,null,'WORKER_INTERRUPTED')
@@ -51,7 +50,7 @@ export class EmployeeEngine {
       // Konfigurasi Muse2API yang belum lengkap juga fail-closed dengan
       // alasan khusus, tanpa fallback ke provider/key lain.
       const resolution = assignment.rowCount && this.resolveWorkerProvider
-        ? await this.resolveWorkerProvider(run.employee_id)
+        ? await this.resolveWorkerProvider(run.employee_id, client)
         : undefined
       const provider = resolution && 'draft' in resolution ? resolution : undefined
       const resolutionFailure = resolution && 'failureReason' in resolution ? resolution : undefined
