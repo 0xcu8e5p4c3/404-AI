@@ -154,6 +154,7 @@ export function startAiWorkerLoop(options: AiWorkerRuntimeOptions): {
   const done = (async () => {
     let actor: string | null = null
     let waitingLogged = false
+    let idlePolls = 0
     while (!signal.aborted) {
       try {
         if (!actor) {
@@ -168,9 +169,35 @@ export function startAiWorkerLoop(options: AiWorkerRuntimeOptions): {
           }
           log('[ai-worker] Owner ditemukan, mulai memproses antrean employee_runs.')
         }
-        if (await processOne(actor, signal)) continue
-      } catch {
-        if (!signal.aborted) errorLog('[ai-worker] gagal memproses antrean. Mencoba kembali.')
+        if (await processOne(actor, signal)) {
+          idlePolls = 0
+          continue
+        }
+        // Antrean ada tapi tidak terambil (mis. project ter-pause) membuat
+        // request tidak pernah terkirim tanpa jejak; catat berkala.
+        if (++idlePolls % 20 === 0 && !options.processOne) {
+          const { rows } = await options.pool.query<{ queued: number; paused: number }>(
+            `select count(*)::int queued,
+               count(*) filter (where p.paused_at is not null or p.archived_at is not null)::int paused
+             from nexus.employee_runs r join nexus.projects p on p.id = r.project_id
+             where r.owner_id = $1 and r.status = 'queued'`,
+            [actor],
+          )
+          if (rows[0]?.queued > 0) {
+            errorLog(
+              `[ai-worker] ${rows[0].queued} run masih antre tapi tidak terambil ` +
+                `(${rows[0].paused} di project ter-pause/arsip). Request belum terkirim ke Muse2API.`,
+            )
+          }
+        }
+      } catch (error) {
+        // Sertakan pesan/kode error aslinya (mis. kolom migrasi belum ada)
+        // agar titik berhentinya request terlihat di log; pesan error DB
+        // tidak memuat API key. Tanpa ini run antre selamanya tanpa jejak.
+        if (!signal.aborted) {
+          const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+          errorLog(`[ai-worker] gagal memproses antrean (${detail}). Mencoba kembali.`)
+        }
       }
       await delay(pollMs, undefined, { signal }).catch(() => {})
     }
