@@ -35,6 +35,13 @@ type GroupMessage = {
 
 type PendingRun = { id: string; name: string; room: string }
 
+// Bubble Owner yang ditampilkan seketika saat kirim, sebelum pesan yang
+// sama kembali dari server lewat polling. baseline = jumlah pesan Owner
+// ber-isi sama yang sudah ada di ruangan itu saat kirim; bubble lokal
+// disembunyikan begitu jumlah di server melewati baseline, jadi tidak
+// pernah tampil dobel.
+type OptimisticMessage = { id: string; room: string; body: string; baseline: number }
+
 const failure: Record<string, string> = {
   NO_PROVIDER: 'API key pekerja ini belum terpasang atau tidak terbaca. Periksa di tab Pekerja, lalu jalankan AI worker.',
   USAGE_LIMIT: 'Batas panggilan AI tercapai atau masih 0.',
@@ -42,7 +49,7 @@ const failure: Record<string, string> = {
   PROVIDER_UNAUTHORIZED: 'API key pekerja ini tidak valid.',
   PROVIDER_FORBIDDEN: 'Akses API ditolak. Periksa API key/izin pekerja ini.',
   PROVIDER_RATE_LIMITED: 'Rate limit tercapai, coba lagi nanti.',
-  PROVIDER_TIMEOUT: 'Koneksi ke provider timeout/terputus, coba lagi.',
+  PROVIDER_TIMEOUT: 'Provider timeout/terputus setelah menunggu lama. Coba lagi.',
   PROVIDER_UNAVAILABLE: 'Provider gagal menjawab. Periksa API key atau kuota pekerja ini.',
 }
 
@@ -78,6 +85,7 @@ export default function Chat({
   const [text, setText] = useState('')
   const [groupMessages, setGroupMessages] = useState<GroupMessage[]>([])
   const [privateMessages, setPrivateMessages] = useState<PrivateMessage[]>([])
+  const [optimistic, setOptimistic] = useState<OptimisticMessage[]>([])
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const feed = useRef<HTMLDivElement>(null)
@@ -165,7 +173,25 @@ export default function Chat({
   const visiblePrivate = worker
     ? privateMessages.filter(message => message.slug === worker.slug && message.title !== 'Grup Chat')
     : []
-  const lastId = isGroup ? groupMessages.at(-1)?.id : visiblePrivate.at(-1)?.id
+  const ownerCountInRoom = (roomId: string, body: string) => {
+    if (roomId === 'group') {
+      return groupMessages.filter(message => message.sender === 'owner' && message.body === body).length
+    }
+    const slug = workers.find(row => row.id === roomId)?.slug
+    return privateMessages.filter(
+      message =>
+        message.sender === 'owner' &&
+        message.body === body &&
+        message.slug === slug &&
+        message.title !== 'Grup Chat',
+    ).length
+  }
+  const optimisticVisible = optimistic.filter(
+    item => item.room === room && ownerCountInRoom(item.room, item.body) <= item.baseline,
+  )
+  const lastId =
+    optimisticVisible.at(-1)?.id ??
+    (isGroup ? groupMessages.at(-1)?.id : visiblePrivate.at(-1)?.id)
   useEffect(() => {
     const node = feed.current
     if (node && followLatest.current) node.scrollTop = node.scrollHeight
@@ -184,6 +210,15 @@ export default function Chat({
     if (!isGroup && !worker) return
     setBusy(true)
     setNotice('')
+    // Pesan Owner langsung tampil sebagai bubble lokal; tombol kirim dan
+    // textarea nonaktif selama busy/menunggu, jadi tidak ada kirim dobel.
+    const optimisticId = crypto.randomUUID()
+    setOptimistic(rows => [
+      ...rows,
+      { id: optimisticId, room, body: message, baseline: ownerCountInRoom(room, message) },
+    ])
+    followLatest.current = true
+    setText('')
     try {
       if (isGroup) {
         const result = await api<{
@@ -213,8 +248,11 @@ export default function Chat({
         setPending(rows => [...rows, { id: next.id, name: target.name, room: target.id }])
       }
       followLatest.current = true
-      setText('')
     } catch (error) {
+      // Kirim gagal: bubble lokal ditarik dan teks dikembalikan agar bisa
+      // dicoba lagi, bukan hilang diam-diam.
+      setOptimistic(rows => rows.filter(item => item.id !== optimisticId))
+      setText(current => current || message)
       setNotice(error instanceof Error ? error.message : 'Pesan belum terkirim.')
     } finally {
       setBusy(false)
@@ -288,12 +326,12 @@ export default function Chat({
               Belum ada pekerja. Tambah pekerja di tab Pekerja beserta API key-nya, lalu pekerja akan
               muncul di kantor dan bisa diajak chat di sini.
             </p>
-          ) : isGroup && !groupMessages.length ? (
+          ) : isGroup && !groupMessages.length && !optimisticVisible.length ? (
             <p className="log-empty">
               Belum ada pesan di grup. Tulis pesan pertama — semua pekerja akan membalas, atau sebut
               @Nama untuk pekerja tertentu.
             </p>
-          ) : !isGroup && !visiblePrivate.length ? (
+          ) : !isGroup && !visiblePrivate.length && !optimisticVisible.length ? (
             <p className="log-empty">Belum ada pesan pribadi dengan {worker?.name}. Tulis pesan pertama di bawah.</p>
           ) : null}
 
@@ -349,6 +387,15 @@ export default function Chat({
                   </div>
                 ),
               )}
+
+          {optimisticVisible.map(item => (
+            <div key={item.id} className="bubble-row owner">
+              <div className="bubble owner">
+                <p>{item.body}</p>
+                <time>{timeLabel(new Date().toISOString())}</time>
+              </div>
+            </div>
+          ))}
 
           {waiting && (
             <p className="log-status bubble-waiting" role="status">

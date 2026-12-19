@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  MUSE2API_REQUEST_TIMEOUT_MS,
   Muse2ApiProvider,
   ProviderError,
   isMuse2ApiConfigured,
@@ -32,6 +33,7 @@ function providerWith(
   return new Muse2ApiProvider(providerConfig, 'worker-secret', {
     request: request as typeof fetch,
     retryDelayMs: 0,
+    logger: () => {},
   })
 }
 
@@ -106,12 +108,12 @@ test('Dua pekerja memakai Base URL, Model, dan API key masing-masing; env global
     const first = muse2ApiProviderForWorker(
       'worker-one-key',
       { baseUrl: 'https://satu.example', model: 'model-satu' },
-      { request, retryDelayMs: 0 },
+      { request, retryDelayMs: 0, logger: () => {} },
     )
     const second = muse2ApiProviderForWorker(
       'worker-two-key',
       { baseUrl: 'https://dua.example/v1/', model: 'model-dua' },
-      { request, retryDelayMs: 0 },
+      { request, retryDelayMs: 0, logger: () => {} },
     )
     await first!.draft(input, signal)
     await second!.draft(input, signal)
@@ -235,14 +237,17 @@ test('Muse2ApiProvider succeeds after one transient HTTP failure', async () => {
   assert.equal(calls, 2)
 })
 
-test('Muse2ApiProvider maps timeout/network failures and retries at most once', async () => {
+test('Timeout default 120 detik dan timeout tidak di-retry; network cepat tetap retry sekali', async () => {
+  assert.equal(MUSE2API_REQUEST_TIMEOUT_MS, 120_000)
+  assert.equal(providerWith(async () => okResponse()).timeoutMs, 120_000)
+
   let timeoutCalls = 0
   const timeoutProvider = providerWith(async () => {
     timeoutCalls++
     throw Object.assign(new Error('timed out'), { name: 'TimeoutError' })
   })
   await assertProviderFailure(timeoutProvider.draft(input, signal), 'PROVIDER_TIMEOUT')
-  assert.equal(timeoutCalls, 2)
+  assert.equal(timeoutCalls, 1)
 
   let networkCalls = 0
   const networkProvider = providerWith(async () => {
@@ -254,14 +259,86 @@ test('Muse2ApiProvider maps timeout/network failures and retries at most once', 
   assert.equal(networkCalls, 2)
 })
 
-test('Muse2ApiProvider rejects unsupported finish reasons without retry', async () => {
-  let calls = 0
-  const provider = providerWith(async () => {
-    calls++
-    return okResponse('Tidak selesai.', 'content_filter')
+test('Contoh respons Muse2API dari tugas terbaca menjadi jawaban assistant', async () => {
+  const provider = providerWith(async () =>
+    Response.json({
+      id: 'chatcmpl-example',
+      object: 'chat.completion',
+      model: 'muse-spark-1.3-contributor',
+      choices: [
+        {
+          index: 0,
+          message: { role: 'assistant', content: 'TEST BERHASIL' },
+          finish_reason: 'stop',
+        },
+      ],
+      usage: { prompt_tokens: 10, completion_tokens: 3, total_tokens: 13 },
+    }),
+  )
+  assert.deepEqual(await provider.draft(input, signal), {
+    text: 'TEST BERHASIL',
+    inputTokens: 10,
+    outputTokens: 3,
   })
-  await assertProviderFailure(provider.draft(input, signal), 'PROVIDER_UNAVAILABLE')
-  assert.equal(calls, 1)
+})
+
+test('Content array parts digabung; finish_reason null/nilai lain diterima bila content valid', async () => {
+  const arrayContent = providerWith(async () =>
+    Response.json({
+      choices: [
+        {
+          finish_reason: null,
+          message: {
+            role: 'assistant',
+            content: [
+              { type: 'text', text: 'Halo ' },
+              { type: 'text', text: 'dunia.' },
+            ],
+          },
+        },
+      ],
+    }),
+  )
+  assert.equal((await arrayContent.draft(input, signal)).text, 'Halo dunia.')
+
+  const otherFinish = providerWith(async () => okResponse('Selesai dengan end_turn.', 'end_turn'))
+  assert.equal((await otherFinish.draft(input, signal)).text, 'Selesai dengan end_turn.')
+})
+
+test('HTTP 200 tanpa jawaban valid adalah error, bukan draft kosong', async () => {
+  const invalidPayloads: Array<() => Response> = [
+    () => Response.json({ choices: [{ finish_reason: 'stop', message: { content: '' } }] }),
+    () => Response.json({ choices: [{ finish_reason: 'stop', message: { content: '   ' } }] }),
+    () => Response.json({ choices: [{ finish_reason: 'stop', message: { content: null } }] }),
+    () => Response.json({ choices: [{ finish_reason: 'stop', message: {} }] }),
+    () => Response.json({ choices: [] }),
+    () => Response.json({}),
+    () => new Response('bukan json', { status: 200, headers: { 'Content-Type': 'application/json' } }),
+  ]
+  for (const makeResponse of invalidPayloads) {
+    let calls = 0
+    const provider = providerWith(async () => {
+      calls++
+      return makeResponse()
+    })
+    await assertProviderFailure(provider.draft(input, signal), 'PROVIDER_UNAVAILABLE')
+    assert.equal(calls, 1)
+  }
+})
+
+test('Logging tahapan memuat endpoint, model, status, panjang jawaban — tanpa API key/isi pesan', async () => {
+  const logs: string[] = []
+  const provider = new Muse2ApiProvider(config, 'worker-secret', {
+    request: (async () => okResponse('Jawaban tercatat.')) as typeof fetch,
+    retryDelayMs: 0,
+    logger: message => logs.push(message),
+  })
+  await provider.draft(input, signal)
+  const joined = logs.join('\n')
+  assert.match(joined, /request dimulai endpoint=muse2api\.example\/v1\/chat\/completions model=configured-model/)
+  assert.match(joined, /respons diterima status=200/)
+  assert.match(joined, /parsing berhasil panjang_jawaban=17/)
+  assert.doesNotMatch(joined, /worker-secret|Buat draft|Arahan awal/)
 })
 
 test('Muse2ApiProvider fails closed when worker config is incomplete and never calls fetch', async () => {
