@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import type pg from 'pg'
+import { transaction } from '../../apps/backend-api/src/database.js'
 import { decryptSecret, workerKeyAad } from '../../apps/backend-api/src/profile-secrets.js'
 import { EmployeeEngine } from './engine.js'
 import {
@@ -176,12 +177,20 @@ export function startAiWorkerLoop(options: AiWorkerRuntimeOptions): {
         // Antrean ada tapi tidak terambil (mis. project ter-pause) membuat
         // request tidak pernah terkirim tanpa jejak; catat berkala.
         if (++idlePolls % 20 === 0 && !options.processOne) {
-          const { rows } = await options.pool.query<{ queued: number; paused: number }>(
-            `select count(*)::int queued,
-               count(*) filter (where p.paused_at is not null or p.archived_at is not null)::int paused
-             from nexus.employee_runs r join nexus.projects p on p.id = r.project_id
-             where r.owner_id = $1 and r.status = 'queued'`,
-            [actor],
+          // Wajib lewat transaction ber-actor: query pool polos tidak punya
+          // konteks RLS nexus.actor_id sehingga hitungannya selalu 0 dan
+          // antrean yang tertahan tidak pernah tercatat di log.
+          const { rows } = await transaction(
+            options.pool,
+            client =>
+              client.query<{ queued: number; paused: number }>(
+                `select count(*)::int queued,
+                   count(*) filter (where p.paused_at is not null or p.archived_at is not null)::int paused
+                 from nexus.employee_runs r join nexus.projects p on p.id = r.project_id
+                 where r.owner_id = $1 and r.status = 'queued'`,
+                [actor],
+              ),
+            actor,
           )
           if (rows[0]?.queued > 0) {
             errorLog(
