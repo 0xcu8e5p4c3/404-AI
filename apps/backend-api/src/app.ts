@@ -7,6 +7,7 @@ import { exchangeTelegram, getActor } from './auth.js'
 import { audit, idempotent, page, projectForWrite, requireRow } from './core.js'
 import { ApiError, transaction } from './database.js'
 import { registerEmployees } from './employee-routes.js'
+import { registerGroupChat } from './group-chat-routes.js'
 import { registerOffice, type TelegramSettings } from './office-routes.js'
 import { registerOfficeStatic } from './office-static.js'
 import { registerProfile } from './profile-routes.js'
@@ -137,6 +138,7 @@ export function buildApp(pool: pg.Pool, settings: Settings) {
   app.register(websocket, { options: { maxPayload: 1024 } })
   app.register(async office => registerOffice(office, pool, settings.ownerId, settings.telegram))
   registerEmployees(app, pool, settings.ownerId)
+  registerGroupChat(app, pool, settings.ownerId)
   registerProfile(app, pool, settings.ownerId, settings.profileKey, settings.githubFetch)
   registerWeeklyReports(app, pool, settings.ownerId)
   registerWorkers(app, pool, settings.ownerId, settings.profileKey)

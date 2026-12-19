@@ -115,7 +115,7 @@ function prompt(input: Input) {
   const instruction =
     input.purpose === 'report'
       ? 'Sistem meminta laporan dalam format JSON seperti yang dijelaskan pada pesan Owner. Balas dengan JSON report yang diminta (boleh diawali ringkasan singkat).'
-      : input.purpose === 'chat'
+      : input.purpose === 'chat' || input.purpose === 'group'
         ? 'Jawab pesan Owner dalam Bahasa Indonesia sebagai percakapan teks.'
         : 'Tulis hanya draft Bahasa Indonesia untuk review Owner.'
   return {
