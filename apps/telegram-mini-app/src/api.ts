@@ -10,8 +10,24 @@ export type Snapshot = {project:{id:string;name:string;paused_at:string|null};em
 declare global {
   interface Window {Telegram?: {WebApp?:{initData:string;ready():void;expand():void}}}
 }
+async function fetchWithWakeRetry(url:string, init:RequestInit):Promise<Response>{
+  try{
+    return await fetch(url,init)
+  }catch(err){
+    // Render Free bisa tidur; fetch pertama gagal "Failed to fetch" selagi
+    // server bangun. Ulangi sekali dengan Idempotency-Key yang sama agar
+    // tidak ada request ganda, lalu beri pesan yang jelas bila tetap gagal.
+    if(init.signal?.aborted)throw err
+    await new Promise(resolve=>setTimeout(resolve,3000))
+    try{
+      return await fetch(url,init)
+    }catch{
+      throw new Error('Server belum merespons (mungkin baru bangun dari tidur). Coba lagi sebentar lagi.')
+    }
+  }
+}
 export async function api<T>(path:string, token?:string, body?:unknown, signal?:AbortSignal):Promise<T>{
-  const res=await fetch('/api/v1'+path,{signal,method:body===undefined?'GET':'POST',
+  const res=await fetchWithWakeRetry('/api/v1'+path,{signal,method:body===undefined?'GET':'POST',
     headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body===undefined?{}:{
       'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID(),
     })},body:body===undefined?undefined:JSON.stringify(body)})
@@ -29,7 +45,7 @@ export async function api<T>(path:string, token?:string, body?:unknown, signal?:
 export async function apiWithMethod<T>(
   path:string, token:string|undefined, method:'PATCH'|'DELETE', body?:unknown,
 ):Promise<T>{
-  const res=await fetch('/api/v1'+path,{method,
+  const res=await fetchWithWakeRetry('/api/v1'+path,{method,
     headers:{...(token?{Authorization:'Bearer '+token}:{}),
       // Backend mewajibkan Idempotency-Key untuk semua write, termasuk
       // DELETE tanpa body — tanpa header ini hapus pekerja selalu gagal.
