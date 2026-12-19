@@ -16,3 +16,21 @@ services:
         sync: false
       - key: TELEGRAM_OWNER_ID
         sync: false
+      # AI worker berjalan tertanam di proses backend service ini (tidak ada
+      # service worker terpisah), jadi env berikut WAJIB ada di service ini
+      # agar request chat benar-benar terkirim ke Muse2API:
+      # - PROFILE_ENCRYPTION_KEY: mendekripsi API key pekerja dari database.
+      # - AI_DAILY_CALL_LIMIT / AI_MONTHLY_CALL_LIMIT: harus > 0; 0 berarti
+      #   semua run gagal USAGE_LIMIT sebelum request terkirim.
+      # Base URL/API key/Model Muse2API TIDAK di sini — per pekerja, diinput
+      # di tab Pekerja Mini App.
+      - key: PROFILE_ENCRYPTION_KEY
+        sync: false
+      - key: AI_DAILY_CALL_LIMIT
+        sync: false
+      - key: AI_MONTHLY_CALL_LIMIT
+        sync: false
+      # true = AI worker tertanam (default). false hanya bila menjalankan
+      # `npm run worker:ai` sebagai proses terpisah.
+      - key: AI_WORKER_EMBEDDED
+        value: "true"
