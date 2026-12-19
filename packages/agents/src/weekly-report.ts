@@ -107,8 +107,8 @@ export function extractWeeklyReportsFromText(rawText: string): WeeklyReportPaylo
 
 export function buildWeeklyReportReminderPrompt(agentName: string, weekStart: string): string {
   return [
-    `Halo ${agentName}, waktunya Weekly Report untuk minggu mulai ${weekStart}.`,
-    `Silakan kirim laporan mingguan Anda di Grup Chat dalam format JSON berikut (pilih platform sesuai peran Anda: "adobe_stock", "yt_short", atau "fb_pro"):`,
+    `Halo ${agentName}, waktunya Report untuk minggu mulai ${weekStart}.`,
+    `Silakan kirim laporan Anda di Grup Chat dalam format JSON berikut (pilih platform yang sesuai: "adobe_stock", "yt_short", atau "fb_pro"):`,
     `{"type":"weekly_report","platform":"adobe_stock","week_start":"${weekStart}","metrics":{"uploaded":0,"pending_review":0,"accepted":0,"rejected":0,"revenue_usd":0},"notes":"Ringkasan minggu ini"}`,
     `Untuk yt_short gunakan metrics: {"videos_uploaded":0,"views":0,"watch_hours":0,"subscribers_gained":0,"revenue_usd":0}.`,
     `Untuk fb_pro gunakan metrics: {"posts_uploaded":0,"reach":0,"engagement":0,"followers_gained":0,"revenue_usd":0}.`,

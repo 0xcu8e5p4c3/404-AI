@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { Employee } from './api'
 
 type DeskSlot = {
-  slug: string
+  slot: number
   x: number
   z: number
   shirt: number
@@ -14,23 +14,36 @@ type DeskSlot = {
   pants: number
 }
 
-// 12 Workers arranged in a bright, colorful modern 4x3 office
-const DESK_SLOTS: DeskSlot[] = [
-  { slug: 'muse', x: -5.2, z: -3.6, shirt: 0x2563eb, skin: 0xf1c27d, hair: 0x1e1b2e, chair: 0x1e293b, pants: 0x1e293b },
-  { slug: 'arya', x: -1.75, z: -3.6, shirt: 0x10b981, skin: 0xe0ac69, hair: 0x3b2314, chair: 0x1e293b, pants: 0x334155 },
-  { slug: 'danu', x: 1.75, z: -3.6, shirt: 0xf59e0b, skin: 0xc68642, hair: 0x1c1917, chair: 0x1e293b, pants: 0x292524 },
-  { slug: 'baskara', x: 5.2, z: -3.6, shirt: 0xef4444, skin: 0xf1c27d, hair: 0x292524, chair: 0x1e293b, pants: 0x1e3a5f },
-
-  { slug: 'rangga', x: -5.2, z: 0.3, shirt: 0x8b5cf6, skin: 0xffdbac, hair: 0x451a03, chair: 0x334155, pants: 0x312e81 },
-  { slug: 'kael', x: -1.75, z: 0.3, shirt: 0xec4899, skin: 0xe0ac69, hair: 0x18181b, chair: 0x334155, pants: 0x3f3f46 },
-  { slug: 'nara', x: 1.75, z: 0.3, shirt: 0x06b6d4, skin: 0xf1c27d, hair: 0x3f2e26, chair: 0x334155, pants: 0x164e63 },
-  { slug: 'bayu', x: 5.2, z: 0.3, shirt: 0x14b8a6, skin: 0xc68642, hair: 0x171717, chair: 0x334155, pants: 0x134e4a },
-
-  { slug: 'tantra', x: -5.2, z: 4.2, shirt: 0x6366f1, skin: 0xe0ac69, hair: 0x27272a, chair: 0x1e293b, pants: 0x27272a },
-  { slug: 'gading', x: -1.75, z: 4.2, shirt: 0xf97316, skin: 0xf1c27d, hair: 0x43302b, chair: 0x1e293b, pants: 0x44403c },
-  { slug: 'darma', x: 1.75, z: 4.2, shirt: 0x22c55e, skin: 0xc68642, hair: 0x1c1917, chair: 0x1e293b, pants: 0x14532d },
-  { slug: 'surya', x: 5.2, z: 4.2, shirt: 0x0ea5e9, skin: 0xffdbac, hair: 0x292524, chair: 0x1e293b, pants: 0x0c4a6e },
+// 15 slot meja tetap (grid 5x3) supaya kantor tidak berubah-ubah dan tidak
+// membingungkan. Kantor mulai kosong: pekerja hanya tampil di slot mejanya
+// setelah di-add Owner beserta API key-nya (maksimal 15 pekerja).
+const SLOT_COLORS: Array<Omit<DeskSlot, 'slot' | 'x' | 'z'>> = [
+  { shirt: 0x2563eb, skin: 0xf1c27d, hair: 0x1e1b2e, chair: 0x1e293b, pants: 0x1e293b },
+  { shirt: 0x10b981, skin: 0xe0ac69, hair: 0x3b2314, chair: 0x1e293b, pants: 0x334155 },
+  { shirt: 0xf59e0b, skin: 0xc68642, hair: 0x1c1917, chair: 0x1e293b, pants: 0x292524 },
+  { shirt: 0xef4444, skin: 0xf1c27d, hair: 0x292524, chair: 0x1e293b, pants: 0x1e3a5f },
+  { shirt: 0x8b5cf6, skin: 0xffdbac, hair: 0x451a03, chair: 0x1e293b, pants: 0x312e81 },
+  { shirt: 0xec4899, skin: 0xe0ac69, hair: 0x18181b, chair: 0x334155, pants: 0x3f3f46 },
+  { shirt: 0x06b6d4, skin: 0xf1c27d, hair: 0x3f2e26, chair: 0x334155, pants: 0x164e63 },
+  { shirt: 0x14b8a6, skin: 0xc68642, hair: 0x171717, chair: 0x334155, pants: 0x134e4a },
+  { shirt: 0x6366f1, skin: 0xe0ac69, hair: 0x27272a, chair: 0x334155, pants: 0x27272a },
+  { shirt: 0xf97316, skin: 0xf1c27d, hair: 0x43302b, chair: 0x334155, pants: 0x44403c },
+  { shirt: 0x22c55e, skin: 0xc68642, hair: 0x1c1917, chair: 0x1e293b, pants: 0x14532d },
+  { shirt: 0x0ea5e9, skin: 0xffdbac, hair: 0x292524, chair: 0x1e293b, pants: 0x0c4a6e },
+  { shirt: 0xeab308, skin: 0xe0ac69, hair: 0x292524, chair: 0x1e293b, pants: 0x713f12 },
+  { shirt: 0xd946ef, skin: 0xf1c27d, hair: 0x3b2314, chair: 0x1e293b, pants: 0x701a75 },
+  { shirt: 0x84cc16, skin: 0xc68642, hair: 0x171717, chair: 0x1e293b, pants: 0x365314 },
 ]
+const SLOT_COLUMNS_X = [-6.8, -3.4, 0, 3.4, 6.8]
+const SLOT_ROWS_Z = [-3.6, 0.3, 4.2]
+const DESK_SLOTS: DeskSlot[] = SLOT_ROWS_Z.flatMap((z, row) =>
+  SLOT_COLUMNS_X.map((x, col) => ({
+    slot: row * SLOT_COLUMNS_X.length + col + 1,
+    x,
+    z,
+    ...SLOT_COLORS[row * SLOT_COLUMNS_X.length + col],
+  })),
+)
 
 const STATUS_LABELS: Record<string, string> = {
   idle: 'ONLINE',
@@ -66,7 +79,7 @@ const WALK_SPEED = 1.55
 const MAX_WALKING = 3
 // Vertical lanes between desk columns and horizontal aisles between rows,
 // so walking paths never cut through desks.
-const LANES_X = [-7.2, -3.5, 0, 3.5, 7.2]
+const LANES_X = [-8.55, -5.1, -1.7, 1.7, 5.1]
 const AISLES_Z = [-5.6, -1.5, 2.3, 6.2]
 
 type Gesture = 'drink' | 'look' | 'point' | 'read' | 'stretch' | 'talk' | 'check'
@@ -84,21 +97,9 @@ const ACTIVITY_POINTS: Record<string, ActivityPoint> = {
   server: { x: -9.3, z: -3.4, heading: headingFor(-1, 0), gesture: 'check' },
 }
 
-// Favourite activity spots per role; 'visit' walks over to a colleague's desk.
-const ROLE_ACTIVITIES: Record<string, string[]> = {
-  muse: ['visit', 'whiteboard', 'coffee'],
-  arya: ['visit', 'whiteboard', 'coffee'],
-  danu: ['whiteboard', 'coffee', 'window'],
-  baskara: ['whiteboard', 'window', 'coffee'],
-  rangga: ['bookshelf', 'coffee', 'window'],
-  kael: ['bookshelf', 'coffee', 'sofa'],
-  nara: ['bookshelf', 'window', 'coffee'],
-  bayu: ['whiteboard', 'server', 'coffee'],
-  tantra: ['server', 'coffee', 'whiteboard'],
-  gading: ['bookshelf', 'coffee', 'window'],
-  darma: ['whiteboard', 'visit', 'coffee'],
-  surya: ['server', 'coffee', 'visit'],
-}
+// Aktivitas generik (tidak lagi per peran): titik dipilih berdasarkan slot
+// meja + acak-semu. 'visit' jalan ke meja rekan, hanya bila ada rekan.
+const ACTIVITY_CHOICES = ['coffee', 'window', 'whiteboard', 'bookshelf', 'sofa', 'server', 'visit']
 
 function makeTextTexture(title: string, subtitle: string, status: string, active: boolean) {
   const canvas = document.createElement('canvas')
@@ -157,7 +158,7 @@ function makeWallSignTexture() {
   ctx.fillText('404 AI', canvas.width / 2, canvas.height / 2 - 12)
   ctx.fillStyle = '#e2e8f0'
   ctx.font = '600 18px Inter, system-ui, sans-serif'
-  ctx.fillText('VIRTUAL OFFICE · 12 AI AGENTS', canvas.width / 2, canvas.height / 2 + 34)
+  ctx.fillText('VIRTUAL OFFICE · MAKS 15 PEKERJA', canvas.width / 2, canvas.height / 2 + 34)
   const tex = new THREE.CanvasTexture(canvas)
   tex.colorSpace = THREE.SRGBColorSpace
   return tex
@@ -201,7 +202,7 @@ function makeWhiteboardTexture() {
   ctx.fillStyle = '#0f172a'
   ctx.font = '700 30px Inter, system-ui, sans-serif'
   ctx.textAlign = 'left'
-  ctx.fillText('Track A / B', 28, 48)
+  ctx.fillText('Report', 28, 48)
   // Bar chart
   const bars = [70, 110, 90, 150, 190]
   const colors = ['#38bdf8', '#34d399', '#fbbf24', '#f472b6', '#818cf8']
@@ -289,7 +290,6 @@ type Phase = 'seated' | 'standup' | 'walk' | 'activity' | 'sitdown'
 type Waypoint = { x: number; z: number }
 
 type WorkerRig = {
-  slug: string
   slot: DeskSlot
   body: THREE.Group
   hips: THREE.Group
@@ -364,19 +364,19 @@ export default function OfficeMap({
   motion?: boolean
 }) {
   const hostRef = useRef<HTMLDivElement>(null)
-  const [selectedSlug, setSelectedSlug] = useState('')
-  const [hoveredSlug, setHoveredSlug] = useState('')
+  const [selectedSlot, setSelectedSlot] = useState(0)
+  const [hoveredSlot, setHoveredSlot] = useState(0)
   const latestEmployees = useRef(employees)
   const latestMotion = useRef(motion)
   const latestChoose = useRef(onChoose)
-  const latestSelectedSlug = useRef(selectedSlug)
-  const latestHoveredSlug = useRef(hoveredSlug)
+  const latestSelectedSlot = useRef(selectedSlot)
+  const latestHoveredSlot = useRef(hoveredSlot)
 
   latestEmployees.current = employees
   latestMotion.current = motion
   latestChoose.current = onChoose
-  latestSelectedSlug.current = selectedSlug
-  latestHoveredSlug.current = hoveredSlug
+  latestSelectedSlot.current = selectedSlot
+  latestHoveredSlot.current = hoveredSlot
 
   useEffect(() => {
     const host = hostRef.current
@@ -389,7 +389,7 @@ export default function OfficeMap({
     const width = Math.max(320, host.clientWidth)
     const height = Math.max(260, host.clientHeight)
     const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100)
-    camera.position.set(0, 11.5, 15.2)
+    camera.position.set(0, 12.5, 16.8)
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
     renderer.setSize(width, height)
@@ -405,7 +405,7 @@ export default function OfficeMap({
     controls.dampingFactor = 0.06
     controls.target.set(0, 0.8, 0.2)
     controls.minDistance = 7
-    controls.maxDistance = 25
+    controls.maxDistance = 28
     controls.maxPolarAngle = Math.PI / 2.15
     controls.minPolarAngle = 0.25
 
@@ -442,7 +442,7 @@ export default function OfficeMap({
     scene.add(floor)
 
     const rug = new THREE.Mesh(
-      new THREE.PlaneGeometry(14.5, 11.2),
+      new THREE.PlaneGeometry(16.8, 11.2),
       new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.95 }),
     )
     rug.rotation.x = -Math.PI / 2
@@ -713,7 +713,7 @@ export default function OfficeMap({
       desk.position.set(0, 0.76, 0)
       desk.castShadow = true
       desk.receiveShadow = true
-      desk.userData.slug = slot.slug
+      desk.userData.slot = slot.slot
       group.add(desk)
       interactiveMeshes.push(desk)
 
@@ -778,6 +778,7 @@ export default function OfficeMap({
       // Origin on the floor, local forward is -z.
       const body = new THREE.Group()
       body.position.set(slot.x, 0, slot.z + 0.56)
+      body.visible = false
       scene.add(body)
 
       const torsoMat = new THREE.MeshStandardMaterial({ color: slot.shirt, roughness: 0.55 })
@@ -791,7 +792,7 @@ export default function OfficeMap({
       const torso = new THREE.Mesh(torsoGeo, torsoMat)
       torso.position.y = 0.27
       torso.castShadow = true
-      torso.userData.slug = slot.slug
+      torso.userData.slot = slot.slot
       hips.add(torso)
       interactiveMeshes.push(torso)
 
@@ -800,7 +801,7 @@ export default function OfficeMap({
       hips.add(headGroup)
       const head = new THREE.Mesh(headGeo, skinMat)
       head.castShadow = true
-      head.userData.slug = slot.slug
+      head.userData.slot = slot.slot
       headGroup.add(head)
       interactiveMeshes.push(head)
       const hair = new THREE.Mesh(hairGeo, new THREE.MeshStandardMaterial({ color: slot.hair, roughness: 0.7 }))
@@ -820,7 +821,7 @@ export default function OfficeMap({
         const arm = new THREE.Mesh(armGeo, torsoMat)
         arm.position.y = -0.18
         arm.castShadow = true
-        arm.userData.slug = slot.slug
+        arm.userData.slot = slot.slot
         pivot.add(arm)
         const hand = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), skinMat)
         hand.position.y = -0.37
@@ -841,7 +842,7 @@ export default function OfficeMap({
         const leg = new THREE.Mesh(workerLegGeo, pantsMat)
         leg.position.y = -0.31
         leg.castShadow = true
-        leg.userData.slug = slot.slug
+        leg.userData.slot = slot.slot
         pivot.add(leg)
         const shoe = new THREE.Mesh(shoeGeo, shoeMat)
         shoe.position.set(0, -0.62, -0.05)
@@ -862,7 +863,7 @@ export default function OfficeMap({
       body.add(halo)
 
       // Floating Nameplate (follows the body)
-      const labelTex = makeTextTexture(slot.slug.toUpperCase(), 'ONLINE', 'idle', false)
+      const labelTex = makeTextTexture(`Meja ${slot.slot}`, 'ONLINE', 'idle', false)
       const labelMat = new THREE.SpriteMaterial({ map: labelTex, transparent: true, depthTest: false })
       const labelSprite = new THREE.Sprite(labelMat)
       labelSprite.position.y = HIP_SEATED + 1.42
@@ -870,7 +871,6 @@ export default function OfficeMap({
       body.add(labelSprite)
 
       rigs.push({
-        slug: slot.slug,
         slot,
         body,
         hips,
@@ -904,20 +904,21 @@ export default function OfficeMap({
     const pointer = new THREE.Vector2()
     let downPos = { x: 0, y: 0 }
 
-    const hitSlug = (event: PointerEvent) => {
+    const hitSlot = (event: PointerEvent) => {
       const rect = renderer.domElement.getBoundingClientRect()
       pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1
       pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1
       raycaster.setFromCamera(pointer, camera)
       const hits = raycaster.intersectObjects(interactiveMeshes, false)
-      return hits[0]?.object.userData.slug as string | undefined
+      return hits[0]?.object.userData.slot as number | undefined
     }
 
     const onPointerMove = (event: PointerEvent) => {
-      const slug = hitSlug(event) ?? ''
-      if (slug !== latestHoveredSlug.current) {
-        setHoveredSlug(slug)
-        renderer.domElement.style.cursor = slug ? 'pointer' : 'grab'
+      const slot = hitSlot(event) ?? 0
+      const occupied = latestEmployees.current.some(e => e.desk_slot === slot)
+      if (slot !== latestHoveredSlot.current) {
+        setHoveredSlot(slot)
+        renderer.domElement.style.cursor = occupied ? 'pointer' : 'grab'
       }
     }
 
@@ -928,11 +929,12 @@ export default function OfficeMap({
     const onPointerUp = (event: PointerEvent) => {
       const moved = Math.hypot(event.clientX - downPos.x, event.clientY - downPos.y)
       if (moved > 6) return
-      const slug = hitSlug(event)
-      if (!slug) return
-      setSelectedSlug(slug)
-      const emp = latestEmployees.current.find(e => e.slug === slug)
-      if (emp) latestChoose.current(emp.id)
+      const slot = hitSlot(event)
+      if (!slot) return
+      const emp = latestEmployees.current.find(e => e.desk_slot === slot)
+      if (!emp) return
+      setSelectedSlot(slot)
+      latestChoose.current(emp.id)
     }
 
     renderer.domElement.addEventListener('pointermove', onPointerMove)
@@ -953,11 +955,14 @@ export default function OfficeMap({
     const standPoint = (rig: WorkerRig): Waypoint => ({ x: rig.slot.x, z: rig.slot.z + 1.15 })
 
     const pickActivity = (rig: WorkerRig): ActivityPoint => {
-      const options = ROLE_ACTIVITIES[rig.slug] ?? ['coffee', 'window']
-      const choice = options[Math.floor(Math.random() * options.length)]
+      const occupied = latestEmployees.current
+        .map(e => e.desk_slot)
+        .filter((slot): slot is number => slot !== null && slot !== rig.slot.slot)
+      const options = occupied.length > 0 ? ACTIVITY_CHOICES : ACTIVITY_CHOICES.filter(c => c !== 'visit')
+      const choice = options[(rig.slot.slot + Math.floor(Math.random() * options.length)) % options.length]
       if (choice === 'visit') {
-        const others = DESK_SLOTS.filter(slot => slot.slug !== rig.slug)
-        const target = others[Math.floor(Math.random() * others.length)]
+        const targetSlot = occupied[Math.floor(Math.random() * occupied.length)]
+        const target = DESK_SLOTS.find(slot => slot.slot === targetSlot) ?? rig.slot
         const x = target.x + 0.95
         const z = target.z + 1.0
         return { x, z, heading: headingFor(target.x - x, target.z + 0.56 - z), gesture: 'talk' }
@@ -1006,21 +1011,33 @@ export default function OfficeMap({
       // Server rack lights blink gently (one shared material)
       rackLightMat.emissiveIntensity = motion ? 1.0 + Math.sin(t * 3.2) * 0.45 : 1.1
 
-      const walkingCount = rigs.filter(rig => rig.phase !== 'seated').length
+      const occupiedSlots = new Set(
+        latestEmployees.current.map(e => e.desk_slot).filter((slot): slot is number => slot !== null),
+      )
+      const walkingCount = rigs.filter(rig => occupiedSlots.has(rig.slot.slot) && rig.phase !== 'seated').length
 
       for (let i = 0; i < rigs.length; i++) {
         const rig = rigs[i]
-        const emp = latestEmployees.current.find(e => e.slug === rig.slug)
-        const status = emp?.status ?? 'idle'
-        const statusText = emp?.agent_status ?? STATUS_LABELS[status] ?? 'ONLINE'
-        const isSelected = latestSelectedSlug.current === rig.slug
-        const isHovered = latestHoveredSlug.current === rig.slug
+        const emp = latestEmployees.current.find(e => e.desk_slot === rig.slot.slot)
+        if (!emp) {
+          // Slot kosong: hanya meja + interior, tanpa pekerja.
+          rig.body.visible = false
+          ;(rig.ring.material as THREE.MeshBasicMaterial).opacity = 0
+          rig.screenMat.emissiveIntensity = 0.08
+          if (rig.phase !== 'seated') snapToSeat(rig, t)
+          continue
+        }
+        rig.body.visible = true
+        const status = emp.status ?? 'idle'
+        const statusText = emp.agent_status ?? STATUS_LABELS[status] ?? 'ONLINE'
+        const isSelected = latestSelectedSlot.current === rig.slot.slot
+        const isHovered = latestHoveredSlot.current === rig.slot.slot
         const isBusy = BUSY_STATUSES.includes(status)
 
-        const labelKey = `${emp?.name ?? rig.slug}:${statusText}:${status}:${isSelected ? 1 : 0}`
+        const labelKey = `${emp.id}:${emp.name}:${statusText}:${status}:${isSelected ? 1 : 0}`
         if (labelKey !== rig.lastLabelKey) {
           rig.lastLabelKey = labelKey
-          const nextTex = makeTextTexture(emp?.name ?? rig.slug.toUpperCase(), statusText, status, isSelected)
+          const nextTex = makeTextTexture(emp.name, statusText, status, isSelected)
           const mat = rig.labelSprite.material as THREE.SpriteMaterial
           mat.map?.dispose()
           mat.map = nextTex

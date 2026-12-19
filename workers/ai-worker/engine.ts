@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type pg from 'pg'
 import { taskEvent } from '../../apps/backend-api/src/core.js'
 import { transaction } from '../../apps/backend-api/src/database.js'
-import { routeProvider, type Draft, type DraftProvider, type Input } from './provider.js'
+import type { Draft, DraftProvider, Input } from './provider.js'
 import { currentWeekStartDate, extractWeeklyReportsFromText } from '../../packages/agents/src/weekly-report.js'
 
 type Run = {
@@ -16,8 +16,7 @@ export class EmployeeEngine {
     private pool: pg.Pool,
     private actor: string,
     private budget: Budget,
-    private provider?: DraftProvider,
-    private resolveAgentProvider?: (slugOrRole: string) => Promise<DraftProvider | undefined>,
+    private resolveWorkerProvider?: (employeeId: string) => Promise<DraftProvider | undefined>,
   ) {}
 
   async processOne(signal: AbortSignal) {
@@ -46,11 +45,10 @@ export class EmployeeEngine {
         `select 1 from nexus.employee_assignments a join nexus.employees e on e.id=a.employee_id
          where a.project_id=$1 and a.employee_id=$2 and a.enabled and e.enabled and 'draft'=any(a.permissions)`,
         [run.project_id,run.employee_id])
-      const agentKey = run.input.employee.slug ?? run.input.employee.role
-      const baseProvider = this.resolveAgentProvider
-        ? (await this.resolveAgentProvider(agentKey)) ?? this.provider
-        : this.provider
-      const provider = assignment.rowCount ? routeProvider(agentKey, baseProvider) : undefined
+      // Provider dari API key pekerja itu sendiri; tanpa key fail-closed.
+      const provider = assignment.rowCount && this.resolveWorkerProvider
+        ? await this.resolveWorkerProvider(run.employee_id)
+        : undefined
       let reason = assignment.rowCount ? 'NO_PROVIDER' : 'EMPLOYEE_DISABLED'
       if (provider) {
         const { rows:usage } = await client.query<{daily:number;monthly:number}>(
@@ -100,7 +98,7 @@ export class EmployeeEngine {
   }
 
   private async review(client: pg.PoolClient, run: Run, draft: string | null, reason: string | null) {
-    const isChat=run.input.purpose==='chat'
+    const isChat=run.input.purpose==='chat'||run.input.purpose==='report'
     const status=isChat?(draft?'completed':'failed'):'awaiting_approval'
     await client.query(
       `update nexus.employee_runs set status=$4,output=$2,review_reason=$3,

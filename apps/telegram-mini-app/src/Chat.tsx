@@ -6,7 +6,8 @@ type Worker = {
   slug: string
   name: string
   role?: string
-  type?: 'llm' | 'deterministic'
+  desk_slot?: number | null
+  has_api_key?: boolean
   assigned: boolean
   enabled: boolean
 }
@@ -22,7 +23,7 @@ type Message = {
 }
 
 const failure: Record<string, string> = {
-  NO_PROVIDER: 'Isi API key pekerja ini di tab API Pekerja, lalu jalankan AI worker.',
+  NO_PROVIDER: 'API key pekerja ini belum terpasang atau tidak terbaca. Periksa di tab Pekerja, lalu jalankan AI worker.',
   USAGE_LIMIT: 'Batas panggilan AI tercapai atau masih 0.',
   PROVIDER_UNAVAILABLE: 'Provider gagal menjawab. Periksa API key atau kuota pekerja ini.',
 }
@@ -60,11 +61,7 @@ export default function Chat({
   const feed = useRef<HTMLDivElement>(null)
   const followLatest = useRef(true)
 
-  const llmWorkers = workers.filter(row => row.type !== 'deterministic')
-  const worker =
-    llmWorkers.find(row => row.id === selected) ??
-    llmWorkers.find(row => row.slug === 'muse') ??
-    llmWorkers[0]
+  const worker = workers.find(row => row.id === selected) ?? workers[0]
 
   useEffect(() => {
     let active = true
@@ -74,10 +71,8 @@ export default function Chat({
         const enabled = rows.filter(row => row.enabled)
         setWorkers(enabled)
         const preferred = initialAgentSlug
-          ? enabled.find(row => row.slug === initialAgentSlug && row.type !== 'deterministic')
-          : enabled.find(row => row.slug === 'muse') ??
-            enabled.find(row => row.assigned && row.type !== 'deterministic') ??
-            enabled[0]
+          ? enabled.find(row => row.slug === initialAgentSlug)
+          : enabled.find(row => row.assigned) ?? enabled[0]
         if (preferred) setSelected(preferred.id)
       })
       .catch(error => {
@@ -131,11 +126,6 @@ export default function Chat({
     if (node && followLatest.current) node.scrollTop = node.scrollHeight
   }, [last])
 
-  async function activate(id: string) {
-    await api('/employees/' + id + '/assignment', token, { project_id: project, enabled: true })
-    setWorkers(rows => rows.map(row => (row.id === id ? { ...row, assigned: true } : row)))
-  }
-
   async function send(event: FormEvent) {
     event.preventDefault()
     const message = text.trim()
@@ -143,7 +133,6 @@ export default function Chat({
     setBusy(true)
     setNotice('')
     try {
-      if (!worker.assigned) await activate(worker.id)
       const id =
         threads[worker.id] ||
         (
@@ -187,7 +176,7 @@ export default function Chat({
             <strong>#semua-pekerja</strong>
             <small>Pantau seluruh percakapan grup AI</small>
           </button>
-          {llmWorkers.map(row => (
+          {workers.map(row => (
             <button
               key={row.id}
               type="button"
@@ -208,7 +197,7 @@ export default function Chat({
       <div className="chat-main">
         <header className="log-heading">
           <div>
-            <h2>{filter === 'all' ? '#semua-pekerja' : `@${filter}`}</h2>
+            <h2>{filter === 'all' ? '#semua-pekerja' : `@${workers.find(row => row.slug === filter)?.name ?? filter}`}</h2>
             <small>Lihat, pantau, dan balas masing-masing pekerja AI</small>
           </div>
           {worker && <span className="mono-badge">Balas ke: {worker.name}</span>}
@@ -224,9 +213,14 @@ export default function Chat({
             followLatest.current = node.scrollHeight - node.scrollTop - node.clientHeight < 100
           }}
         >
-          {!visible.length && (
+          {!workers.length ? (
+            <p className="log-empty">
+              Belum ada pekerja. Tambah pekerja di tab Pekerja beserta API key-nya, lalu pekerja akan muncul di
+              kantor dan bisa diajak chat di sini.
+            </p>
+          ) : !visible.length ? (
             <p className="log-empty">Belum ada percakapan. Pilih pekerja AI di bawah untuk mulai mengirim pesan.</p>
-          )}
+          ) : null}
           {visible.map(message => (
             <article key={message.id} className="log-entry">
               <span className="log-avatar" aria-hidden="true">
@@ -257,7 +251,7 @@ export default function Chat({
               onChange={event => setSelected(event.target.value)}
               disabled={busy || !!run}
             >
-              {llmWorkers.map(row => (
+              {workers.map(row => (
                 <option key={row.id} value={row.id}>
                   {row.name} — {row.role}
                 </option>
@@ -270,7 +264,7 @@ export default function Chat({
               value={text}
               onChange={event => setText(event.target.value)}
               disabled={busy || !!run || !worker}
-              placeholder={worker ? `Tulis pesan / balasan untuk ${worker.name}…` : 'Memuat pekerja…'}
+              placeholder={worker ? `Tulis pesan / balasan untuk ${worker.name}…` : 'Belum ada pekerja'}
               aria-label="Pesan"
             />
             <button disabled={busy || !!run || !worker || !text.trim()}>
@@ -282,7 +276,7 @@ export default function Chat({
         </form>
       </div>
 
-      <aside className="chat-sidebar-right" aria-label="Status 12 Pekerja AI">
+      <aside className="chat-sidebar-right" aria-label="Status Pekerja AI">
         <div className="sidebar-head">
           <h2>Pekerja AI ({workers.length})</h2>
         </div>
@@ -293,22 +287,14 @@ export default function Chat({
               live?.agent_status ??
               statusLabel[live?.status ?? 'idle'] ??
               (row.assigned ? 'ONLINE' : 'IDLE')
-            const isDeterministic = row.type === 'deterministic'
             const isSelected = worker?.id === row.id
             return (
               <button
                 key={row.id}
                 type="button"
                 className={isSelected ? 'agent-status-item selected' : 'agent-status-item'}
-                disabled={isDeterministic}
-                title={
-                  isDeterministic
-                    ? `${row.name} (${row.role}) — Non-LLM`
-                    : `Balas ke ${row.name} (${row.role})`
-                }
-                onClick={() => {
-                  if (!isDeterministic) setSelected(row.id)
-                }}
+                title={`Balas ke ${row.name} (${row.role})`}
+                onClick={() => setSelected(row.id)}
               >
                 <span className="employee-avatar" aria-hidden="true">
                   {row.name.slice(0, 1)}

@@ -3,16 +3,16 @@ import { createRoot } from 'react-dom/client'
 import { api, apiWithMethod, type Employee, type Resource, type Snapshot } from './api'
 import Chat from './Chat'
 import OfficeMap from './OfficeMap'
-import { Profile } from './Profile'
-import WeeklyReport from './WeeklyReport'
+import Report from './Report'
+import { Workers } from './Workers'
 import './style.css'
 
-type Panel = 'Virtual Office' | 'Grup Chat' | 'Weekly Report' | 'API Pekerja'
+type Panel = 'Virtual Office' | 'Grup Chat' | 'Report' | 'Pekerja'
 const nav = [
   { label: 'Virtual Office', panel: 'Virtual Office', icon: '◫' },
   { label: 'Grup Chat', panel: 'Grup Chat', icon: '◌' },
-  { label: 'Weekly Report', panel: 'Weekly Report', icon: '▤' },
-  { label: 'API Pekerja', panel: 'API Pekerja', icon: '◈' },
+  { label: 'Report', panel: 'Report', icon: '▤' },
+  { label: 'Pekerja', panel: 'Pekerja', icon: '◈' },
 ] as const
 
 const statusLabel: Record<string, string> = {
@@ -40,35 +40,36 @@ function Opening() {
   )
 }
 
-function DisplayNameForm({
+function WorkerEditForm({
   token,
-  project,
   employee,
   onSaved,
   onError,
 }: {
   token: string
-  project: string
   employee: Employee
   onSaved: () => Promise<void>
   onError: (message: string) => void
 }) {
-  const [displayName, setDisplayName] = useState(employee.display_name ?? '')
-  const [displayDescription, setDisplayDescription] = useState(employee.display_description ?? '')
+  const [name, setName] = useState(employee.name)
+  const [description, setDescription] = useState(employee.role)
   const [saving, setSaving] = useState(false)
 
-  async function save(nameValue: string | null, descriptionValue: string | null) {
+  async function save() {
+    const patch: { name?: string; description?: string } = {}
+    if (name.trim() && name.trim() !== employee.name) patch.name = name.trim()
+    if (description.trim() && description.trim() !== employee.role) patch.description = description.trim()
+    if (!Object.keys(patch).length) {
+      onError('Tidak ada perubahan untuk disimpan.')
+      return
+    }
     setSaving(true)
     try {
-      await apiWithMethod(`/employees/${employee.id}/display`, token, 'PATCH', {
-        project_id: project,
-        display_name: nameValue,
-        display_description: descriptionValue,
-      })
+      await apiWithMethod(`/workers/${employee.id}`, token, 'PATCH', patch)
       onError('')
       await onSaved()
     } catch (problem) {
-      onError(problem instanceof Error ? problem.message : 'Gagal menyimpan nama tampilan.')
+      onError(problem instanceof Error ? problem.message : 'Gagal menyimpan pekerja.')
     } finally {
       setSaving(false)
     }
@@ -79,46 +80,24 @@ function DisplayNameForm({
       className="display-name-form"
       onSubmit={event => {
         event.preventDefault()
-        void save(displayName, displayDescription)
+        void save()
       }}
     >
       <label>
-        Nama tampilan
-        <input
-          value={displayName}
-          maxLength={60}
-          placeholder={employee.default_name ?? employee.name}
-          onChange={event => setDisplayName(event.target.value)}
-        />
+        Nama
+        <input value={name} maxLength={60} onChange={event => setName(event.target.value)} />
       </label>
       <label>
-        Deskripsi tampilan
-        <input
-          value={displayDescription}
-          maxLength={200}
-          placeholder={employee.default_role ?? employee.role}
-          onChange={event => setDisplayDescription(event.target.value)}
-        />
+        Deskripsi
+        <input value={description} maxLength={200} onChange={event => setDescription(event.target.value)} />
       </label>
       <p className="display-name-note">
-        Hanya tampilan aplikasi — konfigurasi AI (persona, API key, peran) tidak berubah. Kosongkan lalu simpan
-        untuk kembali ke nama bawaan.
+        Nama dan deskripsi hanya tampilan aplikasi — tidak ada persona dan tidak memengaruhi agent. Ganti API key
+        atau hapus pekerja di tab Pekerja.
       </p>
       <div className="settings-actions">
         <button type="submit" disabled={saving}>
           {saving ? 'Menyimpan…' : 'Simpan nama & deskripsi'}
-        </button>
-        <button
-          type="button"
-          className="secondary"
-          disabled={saving}
-          onClick={() => {
-            setDisplayName('')
-            setDisplayDescription('')
-            void save(null, null)
-          }}
-        >
-          Reset ke bawaan
         </button>
       </div>
     </form>
@@ -314,7 +293,7 @@ function App() {
       <main>
         <header className="top">
           <div>
-            <p>Virtual Office · Grup Chat · Weekly Report · API Pekerja</p>
+            <p>Virtual Office · Grup Chat · Report · Pekerja</p>
             <h1>{token ? panel : '404 AI Virtual Office'}</h1>
           </div>
         </header>
@@ -324,16 +303,16 @@ function App() {
         {!token ? (
           <section className="welcome">
             <span className="mark">404 AI</span>
-            <p>Buka Mini App dari bot Telegram 404 AI untuk masuk sebagai Owner, memantau Virtual Office 3D, dan mengelola API masing-masing pekerja.</p>
+            <p>Buka Mini App dari bot Telegram 404 AI untuk masuk sebagai Owner, memantau Virtual Office 3D, dan mengelola pekerja beserta API key-nya.</p>
           </section>
         ) : (
           <>
-            {panel === 'API Pekerja' && <Profile token={token} />}
+            {panel === 'Pekerja' && project && <Workers token={token} project={project} />}
 
-            {!project && panel !== 'API Pekerja' && (
+            {!project && (
               <section className="block">
                 <h2>Menyiapkan Kantor 404 AI…</h2>
-                <p>Memuat ruang kerja dan 12 pekerja AI.</p>
+                <p>Memuat ruang kerja dan pekerja AI.</p>
               </section>
             )}
 
@@ -342,7 +321,7 @@ function App() {
                 <section className="office-console" aria-label="Virtual Office 3D 404 AI">
                   <div ref={stage} className={expanded ? 'office-stage is-expanded' : 'office-stage'}>
                     <div className="office-toolbar">
-                      <h2>Virtual Office 3D (12 Pekerja)</h2>
+                      <h2>Virtual Office 3D ({office?.employees.length ?? 0}/15 Pekerja)</h2>
                       <div className="office-tools">
                         <button
                           type="button"
@@ -371,6 +350,12 @@ function App() {
                       <span className="connection">{connection}</span>
                     </div>
                     <div className="employee-feed">
+                      {office && !office.employees.length && (
+                        <p className="log-empty">
+                          Belum ada pekerja. Tambah pekerja di tab Pekerja beserta API key-nya, lalu pekerja akan
+                          muncul di kantor ini.
+                        </p>
+                      )}
                       {office?.employees.map(item => {
                         const status = item.agent_status ?? statusLabel[item.status] ?? item.status
                         return (
@@ -403,38 +388,33 @@ function App() {
                       {selected.name} — {selected.role}
                     </h2>
                     <p>
-                      Status: {selected.agent_status ?? statusLabel[selected.status] ?? selected.status} · Tipe:{' '}
-                      {selected.agent_type === 'deterministic' ? 'Deterministic (Non-LLM)' : 'LLM Agent'}
+                      Status: {selected.agent_status ?? statusLabel[selected.status] ?? selected.status} · Meja{' '}
+                      {selected.desk_slot ?? '-'} · {selected.has_api_key ? 'API key terpasang' : 'Tanpa API key'}
                     </p>
-                    <DisplayNameForm
+                    <WorkerEditForm
                       key={selected.id}
                       token={token}
-                      project={project}
                       employee={selected}
                       onSaved={reloadOffice}
                       onError={setError}
                     />
                     <div className="settings-actions">
-                      {selected.agent_type !== 'deterministic' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setChatAgentSlug(selected.slug)
-                              setPanel('Grup Chat')
-                            }}
-                          >
-                            Balas di Grup Chat
-                          </button>
-                          <button
-                            type="button"
-                            className="secondary"
-                            onClick={() => setPanel('API Pekerja')}
-                          >
-                            Atur API {selected.name}
-                          </button>
-                        </>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setChatAgentSlug(selected.slug)
+                          setPanel('Grup Chat')
+                        }}
+                      >
+                        Balas di Grup Chat
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => setPanel('Pekerja')}
+                      >
+                        Atur Pekerja
+                      </button>
                     </div>
                   </section>
                 )}
@@ -451,8 +431,8 @@ function App() {
               />
             )}
 
-            {project && panel === 'Weekly Report' && (
-              <WeeklyReport key={project} token={token} project={project} />
+            {project && panel === 'Report' && (
+              <Report key={project} token={token} project={project} />
             )}
           </>
         )}

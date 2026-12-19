@@ -4,9 +4,13 @@ import {
   buildWeeklyReportReminderPrompt,
   extractWeeklyReportsFromText,
 } from '../packages/agents/src/weekly-report.js'
-import { getLocalScheduleParts } from '../apps/backend-api/src/weekly-report-routes.js'
+import {
+  getLocalScheduleParts,
+  isReportDue,
+  scheduleInput,
+} from '../apps/backend-api/src/weekly-report-routes.js'
 
-test('Weekly Report: extracts Adobe Stock, YT Short, and FB Pro JSON from AI chat messages', () => {
+test('Report: extracts Adobe Stock, YT Short, and FB Pro JSON from AI chat messages', () => {
   const adobeReply = `Berikut laporan Adobe Stock minggu ini:\n\`\`\`json\n{"type":"weekly_report","platform":"adobe_stock","week_start":"2026-12-14","metrics":{"uploaded":45,"pending_review":12,"accepted":30,"rejected":3,"revenue_usd":64.5},"notes":"30 aset disetujui"}\n\`\`\``
   const adobe = extractWeeklyReportsFromText(adobeReply)
   assert.equal(adobe.length, 1)
@@ -36,12 +40,12 @@ test('Weekly Report: extracts Adobe Stock, YT Short, and FB Pro JSON from AI cha
   assert.equal(multi[1].platform, 'fb_pro')
 })
 
-test('Weekly Report: ignores normal chat text without valid report JSON', () => {
+test('Report: ignores normal chat text without valid report JSON', () => {
   assert.deepEqual(extractWeeklyReportsFromText('Halo Owner, saya siap bekerja hari ini!'), [])
   assert.deepEqual(extractWeeklyReportsFromText('{"platform":"unknown","metrics":{}}'), [])
 })
 
-test('Weekly Report: reminder prompt and Asia/Jakarta local schedule helper', () => {
+test('Report: reminder prompt and Asia/Jakarta local schedule helper', () => {
   const prompt = buildWeeklyReportReminderPrompt('Gading', '2026-12-14')
   assert.ok(prompt.includes('Gading'))
   assert.ok(prompt.includes('adobe_stock'))
@@ -53,4 +57,37 @@ test('Weekly Report: reminder prompt and Asia/Jakarta local schedule helper', ()
   assert.equal(parts.dayOfWeek, 5)
   assert.equal(parts.hour, 18)
   assert.equal(parts.minute, 0)
+})
+
+test('Report: interval_days divalidasi 1-30 dan jadwal jatuh tempo per interval', () => {
+  const base = { enabled: true, run_hour: 18, run_minute: 0, timezone: 'Asia/Jakarta', target_agents: [] }
+  assert.equal(scheduleInput.parse({ ...base, interval_days: 1 }).interval_days, 1)
+  assert.equal(scheduleInput.parse({ ...base, interval_days: 30 }).interval_days, 30)
+  assert.equal(scheduleInput.parse(base).interval_days, 7)
+  assert.throws(() => scheduleInput.parse({ ...base, interval_days: 0 }))
+  assert.throws(() => scheduleInput.parse({ ...base, interval_days: 31 }))
+
+  // 2026-12-18 18:00 Asia/Jakarta == 11:00 UTC.
+  const now = new Date('2026-12-18T11:00:00Z')
+  const schedule = {
+    interval_days: 1, run_hour: 18, run_minute: 0, timezone: 'Asia/Jakarta', last_reminded_at: null,
+  }
+  assert.equal(isReportDue(schedule, now), true)
+  // Jam belum sama -> belum jatuh tempo.
+  assert.equal(isReportDue({ ...schedule, run_hour: 9 }, now), false)
+  // Interval 7 hari, terakhir diingatkan 3 hari lalu -> belum.
+  assert.equal(
+    isReportDue({ ...schedule, interval_days: 7, last_reminded_at: '2026-12-15T11:00:00Z' }, now),
+    false,
+  )
+  // Interval 7 hari, terakhir diingatkan 7 hari lalu -> jatuh tempo.
+  assert.equal(
+    isReportDue({ ...schedule, interval_days: 7, last_reminded_at: '2026-12-11T11:00:00Z' }, now),
+    true,
+  )
+  // Interval 1 hari, kemarin diingatkan -> jatuh tempo lagi hari ini.
+  assert.equal(
+    isReportDue({ ...schedule, last_reminded_at: '2026-12-17T11:00:00Z' }, now),
+    true,
+  )
 })

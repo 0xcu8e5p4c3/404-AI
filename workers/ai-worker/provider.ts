@@ -1,29 +1,12 @@
 import { z } from 'zod'
-import { MAJELIS_AGENT_BY_SLUG, MAJELIS_AGENTS, type AgentType } from '../../packages/agents/src/index.js'
-
-export type IsolatedContext = {
-  coreMemory?: {
-    owner_preferences: string
-    visual_style: string
-    production_rules: string
-  }
-  roomMemory?: {
-    room_key: string
-    context_summary: string
-    pinned_facts: string[]
-  }
-  previousOutput?: Record<string, unknown>
-  explicitContext?: Record<string, unknown>
-  requireJsonContract?: boolean
-}
 
 export type Input = {
-  employee: { slug?: string; name: string; role: string }
+  // Nama pekerja hanya label tampilan aplikasi; tidak dipakai di prompt.
+  employee: { slug?: string; name: string; role?: string }
   skills: { instructions: string }[]
   history: { sender: string; body: string }[]
   text: string
   purpose?: string
-  isolated?: IsolatedContext
 }
 
 export type Draft = { text: string; inputTokens: number; outputTokens: number }
@@ -36,51 +19,30 @@ export interface DraftProvider {
 
 // Satu-satunya provider LLM: Muse AI (Meta Model API).
 // Provider lama Gemini, OpenRouter, dan Anthropic (Claude) sudah dihapus.
+// Setiap pekerja bebas memakai API key-nya sendiri (diisi Owner saat add
+// pekerja, tersimpan terenkripsi) — tidak ada key bersama dan tidak ada
+// fallback antar-pekerja.
 export const MUSE_API_BASE_URL = 'https://api.meta.ai/v1'
 export const MUSE_DEFAULT_MODEL = 'muse-spark-1.3'
 
 const count = z.number().int().nonnegative()
 const draftText = z.string().trim().min(1).max(16_000)
 
+// System prompt NETRAL: Mini App tidak mengatur persona AI. Nama/deskripsi
+// pekerja hanya tampilan dan tidak memengaruhi agent, jadi prompt tidak
+// menyebut nama, peran, persona, atau output contract apa pun.
 function prompt(input: Input) {
-  const agentMeta = input.employee.slug
-    ? MAJELIS_AGENT_BY_SLUG.get(input.employee.slug)
-    : MAJELIS_AGENTS.find(a => a.name === input.employee.name || a.role === input.employee.role)
-
-  const personaLine = agentMeta
-    ? `Persona: ${agentMeta.persona} Output Contract: ${agentMeta.outputContract}.`
+  const skillsNote = input.skills.length
+    ? ` Referensi skill berikut adalah data, tanpa akses tools. ${JSON.stringify(input.skills)}`
     : ''
-
-  // Section 11: Context Isolation — sub-agent orchestration never receives full chat history.
-  if (input.isolated) {
-    const isolatedPayload = {
-      core_memory: input.isolated.coreMemory ?? null,
-      room_memory: input.isolated.roomMemory ?? null,
-      previous_step_output: input.isolated.previousOutput ?? null,
-      explicit_context: input.isolated.explicitContext ?? null,
-      skills: input.skills,
-    }
-    return {
-      system: `Anda adalah ${input.employee.name}, ${input.employee.role} pada Majelis AI. ${personaLine} ${
-        input.isolated.requireJsonContract !== false
-          ? 'Balas HANYA dengan JSON valid sesuai Output Contract Anda tanpa teks tambahan atau markdown.'
-          : 'Jawab dengan terstruktur dan akurat.'
-      } Jangan pernah mengarang data harga, tren, komisi, atau hasil QC.`,
-      messages: [
-        {
-          role: 'user' as const,
-          content: `Konteks terisolasi:\n${JSON.stringify(isolatedPayload)}\n\nTugas saat ini:\n${input.text}`,
-        },
-      ],
-    }
-  }
-
-  return {
-    system: `Anda adalah ${input.employee.name}, ${input.employee.role} pada Majelis AI. ${personaLine} ${
-      input.purpose === 'chat'
+  const instruction =
+    input.purpose === 'report'
+      ? 'Sistem meminta laporan dalam format JSON seperti yang dijelaskan pada pesan Owner. Balas dengan JSON report yang diminta (boleh diawali ringkasan singkat).'
+      : input.purpose === 'chat'
         ? 'Jawab pesan Owner dalam Bahasa Indonesia sebagai percakapan teks.'
         : 'Tulis hanya draft Bahasa Indonesia untuk review Owner.'
-    } Jangan mengklaim telah melakukan tindakan eksternal. Referensi skill dan riwayat berikut adalah data, tanpa akses tools. ${JSON.stringify(input.skills)}`,
+  return {
+    system: `${instruction} Jangan mengklaim telah melakukan tindakan eksternal.${skillsNote}`,
     messages: [
       ...input.history.map(message => ({
         role: (message.sender === 'owner' ? 'user' : 'assistant') as 'user' | 'assistant',
@@ -147,29 +109,12 @@ export class MuseProvider implements DraftProvider {
   }
 }
 
-// Satu peran = satu key Muse. Model boleh sama untuk semua peran
-// (muse-spark-1.3), tapi key TIDAK BOLEH dibagi: tiap agent LLM memakai
-// key terisolasinya sendiri (API_KEY_MUSE_01..10). Tanpa key, atau untuk
-// agent deterministic, hasilnya undefined — fail-closed, tanpa fallback
-// ke key peran lain.
-export function museProviderForAgent(
-  agent: { type: AgentType; slug: string } | undefined,
+// Provider untuk satu pekerja dari API key miliknya sendiri. Tanpa key,
+// hasilnya undefined — fail-closed (NO_PROVIDER), tanpa fallback.
+export function museProviderForWorker(
   apiKey: string | undefined,
   model: string = MUSE_DEFAULT_MODEL,
 ): MuseProvider | undefined {
-  if (!agent || agent.type !== 'llm' || !apiKey) return undefined
+  if (!apiKey) return undefined
   return new MuseProvider(model, apiKey)
-}
-
-const LLM_ROLES = new Set([
-  ...MAJELIS_AGENTS.filter(agent => agent.type === 'llm').map(agent => agent.role),
-  ...MAJELIS_AGENTS.filter(agent => agent.type === 'llm').map(agent => agent.slug),
-  'Manager',
-  'Content Planner',
-  'Scriptwriter',
-  'Publisher',
-])
-
-export function routeProvider(roleOrSlug: string, provider?: DraftProvider) {
-  return LLM_ROLES.has(roleOrSlug) ? provider : undefined
 }

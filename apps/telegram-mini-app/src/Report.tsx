@@ -1,9 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { api } from './api'
+import { api, type Employee } from './api'
 
 type Platform = 'adobe_stock' | 'yt_short' | 'fb_pro'
 
-type WeeklyReportItem = {
+type ReportItem = {
   id: string
   agent_slug: string
   agent_name: string
@@ -15,15 +15,16 @@ type WeeklyReportItem = {
   created_at: string
 }
 
-type WeeklyReportResponse = {
+type ReportResponse = {
   platform: string
   summary: Record<string, number>
-  items: WeeklyReportItem[]
+  items: ReportItem[]
 }
 
 type ScheduleData = {
   enabled: boolean
-  day_of_week: number
+  interval_days: number
+  day_of_week?: number
   run_hour: number
   run_minute: number
   timezone: string
@@ -37,28 +38,7 @@ const PLATFORMS: { id: Platform; label: string }[] = [
   { id: 'fb_pro', label: 'FB Pro' },
 ]
 
-const DAYS = [
-  { value: 0, label: 'Minggu' },
-  { value: 1, label: 'Senin' },
-  { value: 2, label: 'Selasa' },
-  { value: 3, label: 'Rabu' },
-  { value: 4, label: 'Kamis' },
-  { value: 5, label: 'Jumat' },
-  { value: 6, label: 'Sabtu' },
-]
-
-const LLM_AGENTS = [
-  { slug: 'muse', name: 'Muse' },
-  { slug: 'arya', name: 'Arya' },
-  { slug: 'danu', name: 'Danu' },
-  { slug: 'baskara', name: 'Baskara' },
-  { slug: 'rangga', name: 'Rangga' },
-  { slug: 'kael', name: 'Kael' },
-  { slug: 'nara', name: 'Nara' },
-  { slug: 'bayu', name: 'Bayu' },
-  { slug: 'gading', name: 'Gading' },
-  { slug: 'darma', name: 'Darma' },
-]
+const INTERVAL_OPTIONS = [1, 2, 3, 7, 14, 30]
 
 function metricCards(platform: Platform, summary: Record<string, number>) {
   const rev = `$${Number(summary.revenue_usd ?? 0).toFixed(2)}`
@@ -100,16 +80,17 @@ function formatRowMetrics(platform: Platform, m: Record<string, number>, revenue
   return `Konten: ${m.posts_uploaded ?? 0} · Reach: ${(m.reach ?? 0).toLocaleString('id-ID')} · Engagement: ${(m.engagement ?? 0).toLocaleString('id-ID')} · Follower Baru: ${m.followers_gained ?? 0} · Penghasilan: ${rev}`
 }
 
-export default function WeeklyReport({ token, project }: { token: string; project: string }) {
+export default function Report({ token, project }: { token: string; project: string }) {
   const [platform, setPlatform] = useState<Platform>('adobe_stock')
-  const [data, setData] = useState<WeeklyReportResponse>({ platform: 'adobe_stock', summary: {}, items: [] })
+  const [data, setData] = useState<ReportResponse>({ platform: 'adobe_stock', summary: {}, items: [] })
+  const [workers, setWorkers] = useState<Employee[]>([])
   const [schedule, setSchedule] = useState<ScheduleData>({
     enabled: false,
-    day_of_week: 5,
+    interval_days: 7,
     run_hour: 18,
     run_minute: 0,
     timezone: 'Asia/Jakarta',
-    target_agents: ['muse'],
+    target_agents: [],
     last_reminded_at: null,
   })
   const [busy, setBusy] = useState(false)
@@ -117,9 +98,9 @@ export default function WeeklyReport({ token, project }: { token: string; projec
   const [error, setError] = useState('')
 
   const loadReports = (selectedPlatform: Platform) =>
-    api<WeeklyReportResponse>(`/projects/${project}/weekly-reports?platform=${selectedPlatform}`, token)
+    api<ReportResponse>(`/projects/${project}/weekly-reports?platform=${selectedPlatform}`, token)
       .then(setData)
-      .catch(err => setError(err instanceof Error ? err.message : 'Gagal memuat weekly report.'))
+      .catch(err => setError(err instanceof Error ? err.message : 'Gagal memuat report.'))
 
   useEffect(() => {
     void loadReports(platform)
@@ -131,11 +112,17 @@ export default function WeeklyReport({ token, project }: { token: string; projec
       .catch(() => {})
   }, [project, token])
 
+  useEffect(() => {
+    void api<Employee[]>('/employees?project_id=' + project, token)
+      .then(setWorkers)
+      .catch(() => {})
+  }, [project, token])
+
   function toggleTargetAgent(slug: string) {
     setSchedule(prev => {
       const exists = prev.target_agents.includes(slug)
       const next = exists ? prev.target_agents.filter(s => s !== slug) : [...prev.target_agents, slug]
-      return { ...prev, target_agents: next.length ? next : ['muse'] }
+      return { ...prev, target_agents: next }
     })
   }
 
@@ -147,14 +134,14 @@ export default function WeeklyReport({ token, project }: { token: string; projec
     try {
       const saved = await api<ScheduleData>(`/projects/${project}/weekly-reports/schedule`, token, {
         enabled: schedule.enabled,
-        day_of_week: Number(schedule.day_of_week),
+        interval_days: Number(schedule.interval_days),
         run_hour: Number(schedule.run_hour),
         run_minute: Number(schedule.run_minute),
         timezone: schedule.timezone,
         target_agents: schedule.target_agents,
       })
       setSchedule(saved)
-      setNotice('Jadwal pengingat Weekly Report tersimpan.')
+      setNotice('Jadwal pengingat Report tersimpan.')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menyimpan jadwal.')
     } finally {
@@ -173,7 +160,7 @@ export default function WeeklyReport({ token, project }: { token: string; projec
         { target_agents: schedule.target_agents },
       )
       const names = res.dispatched.map(d => d.name).join(', ')
-      setNotice(`Pengingat Weekly Report dikirim ke Grup Chat untuk: ${names}.`)
+      setNotice(`Pengingat Report dikirim ke Grup Chat untuk: ${names}.`)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal mengirim pengingat.')
     } finally {
@@ -185,12 +172,12 @@ export default function WeeklyReport({ token, project }: { token: string; projec
   const timeValue = `${String(schedule.run_hour).padStart(2, '0')}:${String(schedule.run_minute).padStart(2, '0')}`
 
   return (
-    <section className="weekly-report-section" aria-label="Weekly Report">
+    <section className="weekly-report-section" aria-label="Report">
       <section className="block">
         <div className="weekly-header">
           <div>
-            <h2>Weekly Report</h2>
-            <p>Otomatis terisi saat pekerja AI mengirim JSON laporan mingguan di Grup Chat.</p>
+            <h2>Report</h2>
+            <p>Sistem meminta AI mengirim JSON report di Grup Chat sesuai jadwalmu; datanya tampil otomatis di sini.</p>
           </div>
           <label className="selector">
             Platform
@@ -213,7 +200,7 @@ export default function WeeklyReport({ token, project }: { token: string; projec
 
         {!data.items.length ? (
           <p className="log-empty">
-            Belum ada laporan {PLATFORMS.find(p => p.id === platform)?.label}. Gunakan tombol "Ingatkan AI Sekarang" atau jadwalkan pengingat di bawah.
+            Belum ada laporan {PLATFORMS.find(p => p.id === platform)?.label}. Gunakan tombol "Minta Report Sekarang" atau jadwalkan pengingat di bawah.
           </p>
         ) : (
           <div className="schedule-list">
@@ -236,8 +223,8 @@ export default function WeeklyReport({ token, project }: { token: string; projec
       </section>
 
       <section className="block">
-        <h2>Jadwal Pengingat Weekly Report di Grup Chat</h2>
-        <p>Otomatis menanyakan / mengingatkan masing-masing AI di Grup Chat untuk mengirim JSON Weekly Report.</p>
+        <h2>Jadwal Meminta Report di Grup Chat</h2>
+        <p>Atur sendiri seberapa sering sistem meminta laporan: setiap berapa hari, jam berapa, dan ke pekerja mana saja.</p>
 
         {notice && <p role="status" className="notice">{notice}</p>}
         {error && <p role="alert" className="error">{error}</p>}
@@ -249,18 +236,18 @@ export default function WeeklyReport({ token, project }: { token: string; projec
               checked={schedule.enabled}
               onChange={e => setSchedule(prev => ({ ...prev, enabled: e.target.checked }))}
             />
-            <span>Aktifkan jadwal pengingat otomatis mingguan</span>
+            <span>Aktifkan jadwal meminta report otomatis</span>
           </label>
 
           <div className="kpi-grid">
             <label>
-              Hari
+              Setiap
               <select
-                value={schedule.day_of_week}
-                onChange={e => setSchedule(prev => ({ ...prev, day_of_week: Number(e.target.value) }))}
+                value={schedule.interval_days}
+                onChange={e => setSchedule(prev => ({ ...prev, interval_days: Number(e.target.value) }))}
               >
-                {DAYS.map(d => (
-                  <option key={d.value} value={d.value}>{d.label}</option>
+                {INTERVAL_OPTIONS.map(days => (
+                  <option key={days} value={days}>{days} hari</option>
                 ))}
               </select>
             </label>
@@ -288,9 +275,12 @@ export default function WeeklyReport({ token, project }: { token: string; projec
           </div>
 
           <div>
-            <small style={{ display: 'block', marginBottom: 6 }}>Pilih AI yang diingatkan:</small>
+            <small style={{ display: 'block', marginBottom: 6 }}>Pilih pekerja yang diminta laporan:</small>
+            {!workers.length ? (
+              <p className="log-empty">Belum ada pekerja. Tambah pekerja di tab Pekerja beserta API key-nya dulu.</p>
+            ) : (
             <div className="agent-chip-grid">
-              {LLM_AGENTS.map(agent => {
+              {workers.map(agent => {
                 const active = schedule.target_agents.includes(agent.slug)
                 return (
                   <button
@@ -304,12 +294,13 @@ export default function WeeklyReport({ token, project }: { token: string; projec
                 )
               })}
             </div>
+            )}
           </div>
 
           <div className="settings-actions">
-            <button disabled={busy}>{busy ? 'Memproses…' : 'Simpan Jadwal'}</button>
-            <button type="button" className="secondary" disabled={busy} onClick={() => void remindNow()}>
-              Ingatkan AI Sekarang
+            <button disabled={busy || !workers.length}>{busy ? 'Memproses…' : 'Simpan Jadwal'}</button>
+            <button type="button" className="secondary" disabled={busy || !schedule.target_agents.length} onClick={() => void remindNow()}>
+              Minta Report Sekarang
             </button>
           </div>
           {schedule.last_reminded_at && (

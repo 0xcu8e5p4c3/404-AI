@@ -2,13 +2,8 @@ export type Resource = Record<string,unknown> & {id:string}
 export type AgentStatus = 'ONLINE' | 'THINKING' | 'WORKING' | 'REVIEWING' | 'RENDERING' | 'IDLE' | 'ERROR'
 export type Employee = {
   id:string;slug:string;name:string;role:string;status:string;task_id:string|null;task_title:string|null;
-  display_name?:string|null;display_description?:string|null;default_name?:string;default_role?:string;
-  agent_type?:'llm'|'deterministic';agent_status?:AgentStatus;tracks?:string[];output_contract?:string;sort_order?:number
-}
-export type AgentCatalogItem = {
-  id:number;slug:string;name:string;role:string;type:'llm'|'deterministic';
-  api_key_env:string|null;credential_provider:string|null;tracks:string[];
-  output_contract:string;persona:string;responsibilities:string[];sort_order:number
+  desk_slot:number|null;has_api_key:boolean;agent_status?:AgentStatus;
+  enabled?:boolean;assigned?:boolean;permissions?:string[]
 }
 export type Snapshot = {project:{id:string;name:string;paused_at:string|null};employees:Employee[];
   renders:{id:string;state:string;progress:number}[];activity:{id:string;event_type:string;created_at:string}[]}
@@ -30,7 +25,7 @@ export async function api<T>(path:string, token?:string, body?:unknown, signal?:
   return payload.data
 }
 
-/** Helper PATCH/DELETE untuk endpoint Phase 6 (jadwal) — pola sama seperti api(). */
+/** Helper PATCH/DELETE — pola sama seperti api(). */
 export async function apiWithMethod<T>(
   path:string, token:string|undefined, method:'PATCH'|'DELETE', body?:unknown,
 ):Promise<T>{
