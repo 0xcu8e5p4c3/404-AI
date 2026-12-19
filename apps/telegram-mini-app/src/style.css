@@ -287,6 +287,19 @@ button.secondary:hover:not(:disabled) {
   flex-wrap: wrap;
 }
 
+.display-name-form {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+  max-width: 720px;
+}
+
+.display-name-note {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 0;
+}
+
 .notice,
 .error {
   padding: 9px 12px;

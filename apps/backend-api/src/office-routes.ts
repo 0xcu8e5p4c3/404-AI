@@ -37,9 +37,11 @@ async function snapshot(pool:pg.Pool,actor:string,project:string){
   return transaction(pool,async client=>{
     const current=await requireRow(client,'select id,name,paused_at from nexus.projects where id=$1',[project])
     const employees=await client.query<{
-      id:string;slug:string;name:string;role:string;status:string;task_id:string|null;task_title:string|null
+      id:string;slug:string;name:string;role:string;display_name:string|null;display_description:string|null
+      default_name:string;default_role:string;status:string;task_id:string|null;task_title:string|null
     }>(
-      `select e.id,e.slug,e.name,e.role,
+      `select e.id,e.slug,coalesce(e.display_name,e.name) name,coalesce(e.display_description,e.role) role,
+        e.display_name,e.display_description,e.name default_name,e.role default_role,
         case when e.slug='tantra' and render.id is not null then 'rendering'
         when not e.enabled or not coalesce(a.enabled,false) then 'offline'
         when run.status='queued' or (run.status='running' and run.lease_expires_at<=now()) then 'thinking'

@@ -2,6 +2,7 @@ export type Resource = Record<string,unknown> & {id:string}
 export type AgentStatus = 'ONLINE' | 'THINKING' | 'WORKING' | 'REVIEWING' | 'RENDERING' | 'IDLE' | 'ERROR'
 export type Employee = {
   id:string;slug:string;name:string;role:string;status:string;task_id:string|null;task_title:string|null;
+  display_name?:string|null;display_description?:string|null;default_name?:string;default_role?:string;
   agent_type?:'llm'|'deterministic';agent_status?:AgentStatus;tracks?:string[];output_contract?:string;sort_order?:number
 }
 export type AgentCatalogItem = {
