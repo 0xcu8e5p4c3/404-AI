@@ -3,20 +3,28 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import { assertScopedRole, createPool } from '../../apps/backend-api/src/database.js'
 import { EmployeeEngine } from './engine.js'
-import { MUSE_DEFAULT_MODEL, museProviderForWorker, type DraftProvider } from './provider.js'
+import {
+  isMuse2ApiConfigured,
+  muse2ApiConfigFromEnv,
+  muse2ApiProviderForWorker,
+  type DraftProvider,
+  type ProviderResolutionFailure,
+} from './provider.js'
 
-// Satu-satunya provider LLM: Muse AI (Meta Model API).
-// Pekerja bebas/dinamis: setiap pekerja yang di-add Owner membawa API
-// key-nya sendiri, tersimpan terenkripsi di nexus.employees dan didekripsi
-// di sini dengan PROFILE_ENCRYPTION_KEY yang sama seperti backend.
-// Tidak ada lagi pemetaan key per peran tetap, tidak ada key bersama, dan
-// tidak ada fallback antar-pekerja: tanpa key, worker fail-closed
-// (provider undefined → NO_PROVIDER → review manual).
+// Satu-satunya provider LLM: Muse2API (OpenAI-compatible). Endpoint dan
+// model berasal dari MUSE2API_BASE_URL/MUSE2API_MODEL di environment AI
+// worker. Pekerja bebas/dinamis tetap membawa API key-nya sendiri, tersimpan
+// terenkripsi di nexus.employees dan didekripsi di sini dengan
+// PROFILE_ENCRYPTION_KEY yang sama seperti backend. Tidak ada API key
+// bersama dari environment dan tidak ada fallback antar-pekerja/provider:
+// tanpa key pekerja fail-closed (NO_PROVIDER), dan tanpa konfigurasi
+// Muse2API run fail-closed (PROVIDER_NOT_CONFIGURED).
 const config = z.object({
   DATABASE_URL: z.url(),
   TELEGRAM_OWNER_ID: z.string().regex(/^[1-9]\d*$/),
   PROFILE_ENCRYPTION_KEY: z.string().regex(/^(?:[a-f0-9]{64})?$/i).optional(),
-  MUSE_MODEL: z.string().trim().default(MUSE_DEFAULT_MODEL),
+  MUSE2API_BASE_URL: z.string().trim().optional(),
+  MUSE2API_MODEL: z.string().trim().optional(),
   AI_DAILY_CALL_LIMIT: z.coerce.number().int().nonnegative().default(0),
   AI_MONTHLY_CALL_LIMIT: z.coerce.number().int().nonnegative().default(0),
 }).safeParse(process.env)
@@ -27,6 +35,10 @@ if (!config.success) {
 }
 
 const env = config.data
+const muse2ApiConfig = muse2ApiConfigFromEnv(env)
+if (!isMuse2ApiConfigured(muse2ApiConfig)) {
+  console.error('MUSE2API_BASE_URL/MUSE2API_MODEL belum diatur dengan benar di AI worker; pemanggilan AI fail-closed.')
+}
 const pool = createPool(env.DATABASE_URL)
 pool.on('error', () => console.error('Koneksi database AI worker terputus.'))
 const stop = new AbortController()
@@ -35,7 +47,11 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => 
 // Satu-satunya resolver provider: API key terenkripsi milik pekerja itu
 // sendiri. Pekerja lama (12 peran tetap), pekerja terhapus, atau pekerja
 // tanpa key tidak mendapat provider.
-async function resolveWorkerProvider(actor: string, employeeId: string): Promise<DraftProvider | undefined> {
+async function resolveWorkerProvider(
+  actor: string,
+  employeeId: string,
+): Promise<DraftProvider | ProviderResolutionFailure | undefined> {
+  if (!isMuse2ApiConfigured(muse2ApiConfig)) return { failureReason: 'PROVIDER_NOT_CONFIGURED' }
   if (!env.PROFILE_ENCRYPTION_KEY) return undefined
   const { rows } = await pool.query<{ api_key_ciphertext: string | null }>(
     'select api_key_ciphertext from nexus.employees where id=$1 and is_custom and enabled',
@@ -49,7 +65,7 @@ async function resolveWorkerProvider(actor: string, employeeId: string): Promise
   } catch {
     return undefined
   }
-  return museProviderForWorker(apiKey, env.MUSE_MODEL)
+  return muse2ApiProviderForWorker(apiKey, muse2ApiConfig)
 }
 
 try {

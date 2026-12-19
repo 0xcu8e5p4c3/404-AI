@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type pg from 'pg'
 import { taskEvent } from '../../apps/backend-api/src/core.js'
 import { transaction } from '../../apps/backend-api/src/database.js'
-import type { Draft, DraftProvider, Input } from './provider.js'
+import { ProviderError, type Draft, type DraftProvider, type Input, type ProviderResolutionFailure } from './provider.js'
 import { currentWeekStartDate, extractWeeklyReportsFromText } from '../../packages/agents/src/weekly-report.js'
 
 type Run = {
@@ -16,7 +16,9 @@ export class EmployeeEngine {
     private pool: pg.Pool,
     private actor: string,
     private budget: Budget,
-    private resolveWorkerProvider?: (employeeId: string) => Promise<DraftProvider | undefined>,
+    private resolveWorkerProvider?: (
+      employeeId: string,
+    ) => Promise<DraftProvider | ProviderResolutionFailure | undefined>,
   ) {}
 
   async processOne(signal: AbortSignal) {
@@ -46,10 +48,18 @@ export class EmployeeEngine {
          where a.project_id=$1 and a.employee_id=$2 and a.enabled and e.enabled and 'draft'=any(a.permissions)`,
         [run.project_id,run.employee_id])
       // Provider dari API key pekerja itu sendiri; tanpa key fail-closed.
-      const provider = assignment.rowCount && this.resolveWorkerProvider
+      // Konfigurasi Muse2API yang belum lengkap juga fail-closed dengan
+      // alasan khusus, tanpa fallback ke provider/key lain.
+      const resolution = assignment.rowCount && this.resolveWorkerProvider
         ? await this.resolveWorkerProvider(run.employee_id)
         : undefined
-      let reason = assignment.rowCount ? 'NO_PROVIDER' : 'EMPLOYEE_DISABLED'
+      const provider = resolution && 'draft' in resolution ? resolution : undefined
+      const resolutionFailure = resolution && 'failureReason' in resolution ? resolution : undefined
+      let reason = !assignment.rowCount
+        ? 'EMPLOYEE_DISABLED'
+        : resolutionFailure
+          ? resolutionFailure.failureReason
+          : 'NO_PROVIDER'
       if (provider) {
         const { rows:usage } = await client.query<{daily:number;monthly:number}>(
           `select count(*) filter(where created_at>=date_trunc('day',now(),'UTC'))::int daily,
@@ -78,10 +88,14 @@ export class EmployeeEngine {
     if (work.done) return true
 
     let draft: Draft | null = null
+    let failureReason = 'PROVIDER_UNAVAILABLE'
     try {
       draft = await work.provider.draft(work.run.input,signal)
-    } catch {
-      // A provider error goes to review. Automatic retries could duplicate cost.
+    } catch (error) {
+      // Provider sudah melakukan retry terbatas untuk error transien.
+      // Simpan hanya kode alasan aman; jangan log API key/detail upstream.
+      if (error instanceof ProviderError) failureReason = error.reason
+      console.error('Pemanggilan AI gagal:', failureReason)
     }
     await transaction(this.pool,async client => {
       await client.query('select id from nexus.projects where id=$1 for update',[work.run.project_id])
@@ -92,7 +106,7 @@ export class EmployeeEngine {
       await client.query(
         'update nexus.ai_usage set state=$2,input_tokens=$3,output_tokens=$4 where run_id=$1',
         [work.run.id,draft?'completed':'failed',draft?.inputTokens,draft?.outputTokens])
-      await this.review(client,work.run,draft?.text ?? null,draft ? null : 'PROVIDER_UNAVAILABLE')
+      await this.review(client,work.run,draft?.text ?? null,draft ? null : failureReason)
     },this.actor)
     return true
   }
