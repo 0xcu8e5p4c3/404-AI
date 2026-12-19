@@ -67,8 +67,11 @@ export class EmployeeEngine {
           [run.project_id])
         if (usage[0].daily < this.budget.daily && usage[0].monthly < this.budget.monthly) {
           const token = randomUUID()
+          // Lease 300 detik: aman di atas timeout request Muse2API
+          // (120 detik) plus satu retry transien cepat, agar run tidak
+          // dianggap terputus selagi agent masih memproses jawaban.
           await client.query(
-            `update nexus.employee_runs set status='running',lease_token=$2,lease_expires_at=now()+interval '100 seconds',
+            `update nexus.employee_runs set status='running',lease_token=$2,lease_expires_at=now()+interval '300 seconds',
              updated_at=now() where id=$1`,[run.id,token])
           const task = await client.query<{id:string;project_id:string;status:string;archived_at:null}>(
             "update nexus.tasks set status='in_progress',version=version+1,updated_at=now() where id=$1 and status='queued' returning *",[run.task_id])
@@ -160,5 +163,11 @@ export class EmployeeEngine {
       }
     }
     if (!isChat) await client.query('insert into nexus.approval_requests(project_id,run_id) values($1,$2)',[run.project_id,run.id])
+    // Log tahapan tanpa API key dan tanpa isi pesan/jawaban.
+    if (draft) {
+      console.log(`[ai-worker] jawaban tersimpan purpose=${run.input.purpose ?? 'draft'} run=${run.id} panjang=${draft.length}`)
+    } else if (reason) {
+      console.error(`[ai-worker] run gagal purpose=${run.input.purpose ?? 'draft'} run=${run.id} alasan=${reason}`)
+    }
   }
 }

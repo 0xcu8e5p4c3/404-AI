@@ -50,7 +50,15 @@ export type Muse2ApiProviderOptions = {
   request?: typeof fetch
   retryDelayMs?: number
   timeoutMs?: number
+  logger?: (message: string) => void
 }
+
+// Agent Muse2API bisa memproses lebih dari semenit; timeout per attempt
+// harus cukup longgar agar jawaban tidak terpotong di tengah. Lease run
+// di engine (300 detik) berada aman di atas nilai ini. Setelah timeout
+// TIDAK ada retry — mengulang request yang sudah menunggu 120 detik
+// hanya menggandakan waktu tunggu dan bisa menggandakan kerja agent.
+export const MUSE2API_REQUEST_TIMEOUT_MS = 120_000
 
 // Muse2API adalah satu-satunya provider LLM, melalui endpoint
 // OpenAI-compatible. Base URL, API key, dan Model adalah konfigurasi
@@ -95,7 +103,6 @@ export function isMuse2ApiConfigured(config: Muse2ApiConfig): boolean {
 }
 
 const count = z.number().int().nonnegative()
-const draftText = z.string().trim().min(1).max(16_000)
 
 // System prompt NETRAL: Mini App tidak mengatur persona AI. Nama/deskripsi
 // pekerja hanya tampilan dan tidak memengaruhi agent, jadi prompt tidak
@@ -122,18 +129,43 @@ function prompt(input: Input) {
   }
 }
 
+// Parsing respons yang toleran terhadap variasi proxy OpenAI-compatible:
+// - finish_reason nilai apa pun / null / absen diterima selama ada content
+//   non-kosong (proxy bisa mengembalikan misalnya 'end_turn').
+// - content bisa string, atau array parts [{type:'text',text:'...'}]
+//   yang digabung berurutan.
+// - usage opsional dan tidak boleh menggagalkan jawaban yang valid.
+// HTTP 200 tanpa content valid tetap error, bukan sukses tanpa jawaban.
+const contentPart = z.union([
+  z.string(),
+  z.object({ text: z.string().optional() }),
+])
 const muse2ApiOutput = z.object({
   choices: z.array(
     z.object({
-      finish_reason: z.enum(['stop', 'length']),
-      message: z.object({ content: draftText }),
+      finish_reason: z.string().nullish(),
+      message: z.object({
+        content: z.union([z.string(), z.array(contentPart)]).nullish(),
+      }).nullish(),
     }),
   ).min(1),
   usage: z.object({
     prompt_tokens: count.optional().default(0),
     completion_tokens: count.optional().default(0),
-  }).nullish(),
+  }).nullish().catch(undefined),
 })
+
+function extractAssistantText(
+  content: string | (string | { text?: string })[] | null | undefined,
+): string | undefined {
+  const text = typeof content === 'string'
+    ? content
+    : Array.isArray(content)
+      ? content.map(part => (typeof part === 'string' ? part : part.text ?? '')).join('')
+      : ''
+  const trimmed = text.trim()
+  return trimmed ? trimmed : undefined
+}
 
 function failureForStatus(status: number, retryAfterMs?: number): ProviderError {
   if (status === 401) return new ProviderError('PROVIDER_UNAUTHORIZED')
@@ -159,10 +191,12 @@ function isAbortOrTimeout(error: unknown): boolean {
 export class Muse2ApiProvider implements DraftProvider {
   readonly name = 'muse2api'
   readonly model: string
+  readonly timeoutMs: number
   private readonly endpoint: string | undefined
+  private readonly endpointLabel: string
   private readonly request: typeof fetch
   private readonly retryDelayMs: number
-  private readonly timeoutMs: number
+  private readonly log: (message: string) => void
 
   constructor(
     config: Muse2ApiConfig,
@@ -170,11 +204,16 @@ export class Muse2ApiProvider implements DraftProvider {
     options: Muse2ApiProviderOptions = {},
   ) {
     this.endpoint = normalizeMuse2ApiEndpoint(config.baseUrl)
+    // Label log hanya host + path endpoint; tidak pernah memuat API key,
+    // token, atau isi pesan pengguna.
+    this.endpointLabel = this.endpoint
+      ? (() => { const url = new URL(this.endpoint); return url.host + url.pathname })()
+      : '(belum terkonfigurasi)'
     this.model = config.model?.trim() ?? ''
     this.request = options.request ?? fetch
     this.retryDelayMs = options.retryDelayMs ?? 1000
-    // Dua attempt harus tetap berada dalam lease run AI worker (100 detik).
-    this.timeoutMs = options.timeoutMs ?? 45_000
+    this.timeoutMs = options.timeoutMs ?? MUSE2API_REQUEST_TIMEOUT_MS
+    this.log = options.logger ?? (message => console.log(message))
   }
 
   async draft(input: Input, signal: AbortSignal): Promise<Draft> {
@@ -190,14 +229,19 @@ export class Muse2ApiProvider implements DraftProvider {
       messages: [{ role: 'system', content: system }, ...messages],
     })
 
-    // Maksimal dua attempt total, dan hanya untuk kegagalan transien.
+    // Maksimal dua attempt total, dan hanya untuk kegagalan transien yang
+    // cepat (429/5xx/koneksi gagal). Timeout tidak di-retry.
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
+        this.log(
+          `[muse2api] request dimulai endpoint=${this.endpointLabel} model=${this.model} attempt=${attempt + 1}/2`,
+        )
         return await this.requestOnce(body, signal)
       } catch (error) {
         const failure = error instanceof ProviderError
           ? error
           : new ProviderError('PROVIDER_UNAVAILABLE')
+        this.log(`[muse2api] request gagal alasan=${failure.reason} attempt=${attempt + 1}/2`)
         if (!failure.retryable || attempt === 1 || signal.aborted) throw failure
         const waitMs = failure.retryAfterMs ?? this.retryDelayMs
         if (waitMs > 0) {
@@ -224,12 +268,17 @@ export class Muse2ApiProvider implements DraftProvider {
         body,
       })
     } catch (error) {
-      // Timeout per attempt, koneksi terputus, dan kegagalan jaringan lain
-      // bersifat transien. Abort dari shutdown worker tidak di-retry oleh
-      // pemanggil karena signal eksternal sudah aborted.
-      void error
+      // Timeout per attempt (agent memproses lebih lama dari batas) tidak
+      // di-retry: request sudah menunggu penuh dan agent mungkin masih
+      // bekerja. Kegagalan koneksi cepat bersifat transien dan boleh
+      // di-retry satu kali oleh pemanggil.
+      if (signal.aborted || isAbortOrTimeout(error)) {
+        throw new ProviderError('PROVIDER_TIMEOUT')
+      }
       throw new ProviderError('PROVIDER_TIMEOUT', true)
     }
+
+    this.log(`[muse2api] respons diterima status=${response.status}`)
 
     if (!response.ok) {
       const failure = failureForStatus(response.status, retryAfterMs(response))
@@ -243,15 +292,26 @@ export class Muse2ApiProvider implements DraftProvider {
     try {
       payload = await response.json()
     } catch (error) {
-      if (isAbortOrTimeout(error)) throw new ProviderError('PROVIDER_TIMEOUT', true)
+      if (signal.aborted || isAbortOrTimeout(error)) {
+        throw new ProviderError('PROVIDER_TIMEOUT')
+      }
+      this.log('[muse2api] respons bukan JSON valid')
       throw new ProviderError('PROVIDER_UNAVAILABLE')
     }
 
     const parsed = muse2ApiOutput.safeParse(payload)
-    if (!parsed.success) throw new ProviderError('PROVIDER_UNAVAILABLE')
+    const text = parsed.success
+      ? extractAssistantText(parsed.data.choices[0].message?.content)
+      : undefined
+    if (!parsed.success || !text) {
+      // HTTP 200 tanpa jawaban valid bukan keberhasilan.
+      this.log('[muse2api] respons tidak berisi jawaban assistant yang valid')
+      throw new ProviderError('PROVIDER_UNAVAILABLE')
+    }
 
+    this.log(`[muse2api] parsing berhasil panjang_jawaban=${text.length}`)
     return {
-      text: parsed.data.choices[0].message.content,
+      text,
       inputTokens: parsed.data.usage?.prompt_tokens ?? 0,
       outputTokens: parsed.data.usage?.completion_tokens ?? 0,
     }
