@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { api, type Resource, type Snapshot } from './api'
+import { api, apiWithMethod, type Employee, type Resource, type Snapshot } from './api'
 import Chat from './Chat'
 import OfficeMap from './OfficeMap'
 import { Profile } from './Profile'
@@ -37,6 +37,91 @@ function Opening() {
         <span />
       </div>
     </div>
+  )
+}
+
+function DisplayNameForm({
+  token,
+  project,
+  employee,
+  onSaved,
+  onError,
+}: {
+  token: string
+  project: string
+  employee: Employee
+  onSaved: () => Promise<void>
+  onError: (message: string) => void
+}) {
+  const [displayName, setDisplayName] = useState(employee.display_name ?? '')
+  const [displayDescription, setDisplayDescription] = useState(employee.display_description ?? '')
+  const [saving, setSaving] = useState(false)
+
+  async function save(nameValue: string | null, descriptionValue: string | null) {
+    setSaving(true)
+    try {
+      await apiWithMethod(`/employees/${employee.id}/display`, token, 'PATCH', {
+        project_id: project,
+        display_name: nameValue,
+        display_description: descriptionValue,
+      })
+      onError('')
+      await onSaved()
+    } catch (problem) {
+      onError(problem instanceof Error ? problem.message : 'Gagal menyimpan nama tampilan.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form
+      className="display-name-form"
+      onSubmit={event => {
+        event.preventDefault()
+        void save(displayName, displayDescription)
+      }}
+    >
+      <label>
+        Nama tampilan
+        <input
+          value={displayName}
+          maxLength={60}
+          placeholder={employee.default_name ?? employee.name}
+          onChange={event => setDisplayName(event.target.value)}
+        />
+      </label>
+      <label>
+        Deskripsi tampilan
+        <input
+          value={displayDescription}
+          maxLength={200}
+          placeholder={employee.default_role ?? employee.role}
+          onChange={event => setDisplayDescription(event.target.value)}
+        />
+      </label>
+      <p className="display-name-note">
+        Hanya tampilan aplikasi — konfigurasi AI (persona, API key, peran) tidak berubah. Kosongkan lalu simpan
+        untuk kembali ke nama bawaan.
+      </p>
+      <div className="settings-actions">
+        <button type="submit" disabled={saving}>
+          {saving ? 'Menyimpan…' : 'Simpan nama & deskripsi'}
+        </button>
+        <button
+          type="button"
+          className="secondary"
+          disabled={saving}
+          onClick={() => {
+            setDisplayName('')
+            setDisplayDescription('')
+            void save(null, null)
+          }}
+        >
+          Reset ke bawaan
+        </button>
+      </div>
+    </form>
   )
 }
 
@@ -207,6 +292,15 @@ function App() {
 
   const selected = office?.employees.find(item => item.id === worker)
 
+  async function reloadOffice() {
+    if (!token || !project) return
+    try {
+      setOffice(await api<Snapshot>(`/projects/${project}/office`, token))
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : 'Permintaan gagal.')
+    }
+  }
+
   if (opening) return <Opening />
 
   return (
@@ -312,6 +406,14 @@ function App() {
                       Status: {selected.agent_status ?? statusLabel[selected.status] ?? selected.status} · Tipe:{' '}
                       {selected.agent_type === 'deterministic' ? 'Deterministic (Non-LLM)' : 'LLM Agent'}
                     </p>
+                    <DisplayNameForm
+                      key={selected.id}
+                      token={token}
+                      project={project}
+                      employee={selected}
+                      onSaved={reloadOffice}
+                      onError={setError}
+                    />
                     <div className="settings-actions">
                       {selected.agent_type !== 'deterministic' && (
                         <>
