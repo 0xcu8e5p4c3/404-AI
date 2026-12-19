@@ -43,9 +43,6 @@ export async function dispatchWeeklyReminders(
 
   const dispatched: Array<{ slug: string; name: string; run_id: string }> = []
   for (const agent of agents) {
-    // Skip deterministic engineers (Tantra & Surya)
-    if (agent.slug === 'tantra' || agent.slug === 'surya') continue
-
     await client.query(
       `insert into nexus.employee_assignments(project_id, employee_id, enabled)
        values ($1, $2, true) on conflict (project_id, employee_id) do update set enabled=true`,

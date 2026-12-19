@@ -12,7 +12,7 @@ import { MUSE_DEFAULT_MODEL, museProviderForAgent, type DraftProvider } from './
 // (MUSE_API_KEY / MODEL_API_KEY / profile secret 'muse' sudah dihapus).
 // Setiap peran LLM memakai key terisolasinya sendiri:
 //   Muse=API_KEY_MUSE_01, Arya=02, Danu=03, Baskara=04, Rangga=05,
-//   Kael=06, Nara=07, Bayu=08, Gading=09, Darma=10
+//   Kael=06, Nara=07, Bayu=08, Gading=09, Darma=10, Tantra=11, Surya=12
 // (lihat packages/agents/src/index.ts). Model boleh sama untuk semua
 // peran (muse-spark-1.3) — itu nama model, bukan key. Tanpa key peran itu,
 // worker fail-closed (provider undefined → NO_PROVIDER → review manual),
@@ -38,13 +38,13 @@ const stop = new AbortController()
 for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => stop.abort())
 
 // Satu-satunya resolver provider. Hanya key peran itu sendiri yang dipakai:
-// profile secret terisolasi (api_key_muse_01..10) atau env terisolasi
-// (API_KEY_MUSE_01..10). Peran deterministic (Tantra, Surya), peran tidak
-// dikenal, dan peran lama (Manager dll, sudah dinonaktifkan) tidak mendapat
-// provider. Tidak ada key bersama dan tidak ada fallback antar-peran.
+// profile secret terisolasi (api_key_muse_01..12) atau env terisolasi
+// (API_KEY_MUSE_01..12). Peran tidak dikenal dan peran lama (Manager dll,
+// sudah dinonaktifkan) tidak mendapat provider. Tidak ada key bersama dan
+// tidak ada fallback antar-peran.
 async function resolveIsolatedAgentProvider(actor: string, slugOrRole: string): Promise<DraftProvider | undefined> {
   const meta = MAJELIS_AGENT_BY_SLUG.get(slugOrRole.toLowerCase())
-  if (!meta || meta.type === 'deterministic' || !meta.credentialProvider || !meta.apiKeyEnv) return undefined
+  if (!meta || !meta.credentialProvider || !meta.apiKeyEnv) return undefined
 
   const isolatedKey =
     (await readProfileSecret(

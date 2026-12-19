@@ -56,8 +56,10 @@ const LLM_AGENTS = [
   { slug: 'kael', name: 'Kael' },
   { slug: 'nara', name: 'Nara' },
   { slug: 'bayu', name: 'Bayu' },
+  { slug: 'tantra', name: 'Tantra' },
   { slug: 'gading', name: 'Gading' },
   { slug: 'darma', name: 'Darma' },
+  { slug: 'surya', name: 'Surya' },
 ]
 
 function metricCards(platform: Platform, summary: Record<string, number>) {

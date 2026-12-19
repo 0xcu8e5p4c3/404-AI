@@ -7,7 +7,7 @@ export const providerName=z.enum([
   'github',
   'elevenlabs',
   // Satu-satunya provider LLM: Muse AI, dengan SATU KEY PER PERAN
-  // (api_key_muse_01..10) — tidak ada lagi key bersama 'muse' (dihapus).
+  // (api_key_muse_01..12) — tidak ada lagi key bersama 'muse' (dihapus).
   // Provider lama 'openrouter', 'anthropic', dan 'gemini' sudah dihapus
   // dari kode; ElevenLabs (TTS) dipertahankan karena bukan LLM.
   'api_key_muse_01',
@@ -20,6 +20,8 @@ export const providerName=z.enum([
   'api_key_muse_08',
   'api_key_muse_09',
   'api_key_muse_10',
+  'api_key_muse_11',
+  'api_key_muse_12',
 ])
 type Provider=z.infer<typeof providerName>
 

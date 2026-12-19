@@ -403,8 +403,7 @@ function App() {
                       {selected.name} — {selected.role}
                     </h2>
                     <p>
-                      Status: {selected.agent_status ?? statusLabel[selected.status] ?? selected.status} · Tipe:{' '}
-                      {selected.agent_type === 'deterministic' ? 'Deterministic (Non-LLM)' : 'LLM Agent'}
+                      Status: {selected.agent_status ?? statusLabel[selected.status] ?? selected.status} · Tipe: LLM Agent
                     </p>
                     <DisplayNameForm
                       key={selected.id}
@@ -415,26 +414,22 @@ function App() {
                       onError={setError}
                     />
                     <div className="settings-actions">
-                      {selected.agent_type !== 'deterministic' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setChatAgentSlug(selected.slug)
-                              setPanel('Grup Chat')
-                            }}
-                          >
-                            Balas di Grup Chat
-                          </button>
-                          <button
-                            type="button"
-                            className="secondary"
-                            onClick={() => setPanel('API Pekerja')}
-                          >
-                            Atur API {selected.name}
-                          </button>
-                        </>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setChatAgentSlug(selected.slug)
+                          setPanel('Grup Chat')
+                        }}
+                      >
+                        Balas di Grup Chat
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => setPanel('API Pekerja')}
+                      >
+                        Atur API {selected.name}
+                      </button>
                     </div>
                   </section>
                 )}

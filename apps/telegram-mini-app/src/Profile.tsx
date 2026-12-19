@@ -19,6 +19,8 @@ const WORKER_KEYS: WorkerKeySpec[] = [
   { provider: 'api_key_muse_08', name: 'Bayu', role: 'Remotion Production Mapper', envName: 'API_KEY_MUSE_08' },
   { provider: 'api_key_muse_09', name: 'Gading', role: 'SEO & Metadata Specialist', envName: 'API_KEY_MUSE_09' },
   { provider: 'api_key_muse_10', name: 'Darma', role: 'Quality Control', envName: 'API_KEY_MUSE_10' },
+  { provider: 'api_key_muse_11', name: 'Tantra', role: 'Render & Automation Engineer', envName: 'API_KEY_MUSE_11' },
+  { provider: 'api_key_muse_12', name: 'Surya', role: 'Integration & Delivery Engineer', envName: 'API_KEY_MUSE_12' },
 ]
 
 type ProfileData = {
@@ -86,7 +88,7 @@ export function Profile({ token }: { token: string }) {
       <section className="block">
         <h2>API Key Masing-Masing Pekerja (Muse AI)</h2>
         <p>
-          Inputkan API key terpisah untuk setiap pekerja AI. Pekerja deterministik (Tantra & Surya) berjalan tanpa LLM.
+          Inputkan API key terpisah untuk setiap pekerja AI. Semua 12 pekerja adalah agent LLM dengan key masing-masing.
         </p>
         {data && !data.storage_enabled && (
           <p className="error">Aktifkan penyimpanan kunci dengan mengisi PROFILE_ENCRYPTION_KEY di backend.</p>

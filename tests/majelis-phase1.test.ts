@@ -22,19 +22,17 @@ test('Majelis AI Phase 1: 12-agent roster, roles, types, and isolated API key ma
   ]
   assert.deepEqual(MAJELIS_AGENTS.map(agent => agent.slug), expectedSlugs)
 
+  // Keputusan Owner 2026-12-19: semua 12 peran adalah agent LLM,
+  // tidak ada lagi peran deterministic/sistem-saja.
   const llmAgents = MAJELIS_AGENTS.filter(agent => agent.type === 'llm')
   const deterministicAgents = MAJELIS_AGENTS.filter(agent => agent.type === 'deterministic')
 
-  assert.equal(llmAgents.length, 10)
-  assert.equal(deterministicAgents.length, 2)
-  assert.deepEqual(deterministicAgents.map(agent => agent.slug), ['tantra', 'surya'])
+  assert.equal(llmAgents.length, 12)
+  assert.equal(deterministicAgents.length, 0)
 
-  for (const agent of deterministicAgents) {
-    assert.equal(agent.apiKeyEnv, null)
-    assert.equal(agent.credentialProvider, null)
-  }
-
-  assert.equal(LLM_AGENT_CREDENTIAL_PROVIDERS.length, 10)
+  assert.equal(LLM_AGENT_CREDENTIAL_PROVIDERS.length, 12)
+  assert.equal(new Set(LLM_AGENT_CREDENTIAL_PROVIDERS).size, 12)
+  // Pemetaan key 01-10 tidak berubah; Tantra=11, Surya=12.
   assert.deepEqual(
     llmAgents.map(agent => agent.apiKeyEnv),
     [
@@ -46,16 +44,20 @@ test('Majelis AI Phase 1: 12-agent roster, roles, types, and isolated API key ma
       'API_KEY_MUSE_06',
       'API_KEY_MUSE_07',
       'API_KEY_MUSE_08',
+      'API_KEY_MUSE_11',
       'API_KEY_MUSE_09',
       'API_KEY_MUSE_10',
+      'API_KEY_MUSE_12',
     ],
   )
+  assert.equal(MAJELIS_AGENT_BY_SLUG.get('tantra')?.credentialProvider, 'api_key_muse_11')
+  assert.equal(MAJELIS_AGENT_BY_SLUG.get('surya')?.credentialProvider, 'api_key_muse_12')
 
   assert.equal(MAJELIS_AGENT_BY_SLUG.get('muse')?.role, 'Admin & Orchestrator')
   assert.equal(MAJELIS_AGENT_BY_SLUG.get('darma')?.role, 'Quality Control')
 })
 
-test('Majelis AI Phase 1: credential schema menerima API_KEY_MUSE_01..10 dan menolak key bersama', () => {
+test('Majelis AI Phase 1: credential schema menerima API_KEY_MUSE_01..12 dan menolak key bersama', () => {
   // Tidak ada lagi provider bersama 'muse' — satu key per peran.
   assert.throws(() => providerName.parse('muse'))
   for (const provider of LLM_AGENT_CREDENTIAL_PROVIDERS) {

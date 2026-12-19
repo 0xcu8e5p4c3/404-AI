@@ -149,9 +149,8 @@ export class MuseProvider implements DraftProvider {
 
 // Satu peran = satu key Muse. Model boleh sama untuk semua peran
 // (muse-spark-1.3), tapi key TIDAK BOLEH dibagi: tiap agent LLM memakai
-// key terisolasinya sendiri (API_KEY_MUSE_01..10). Tanpa key, atau untuk
-// agent deterministic, hasilnya undefined — fail-closed, tanpa fallback
-// ke key peran lain.
+// key terisolasinya sendiri (API_KEY_MUSE_01..12). Tanpa key, hasilnya
+// undefined — fail-closed, tanpa fallback ke key peran lain.
 export function museProviderForAgent(
   agent: { type: AgentType; slug: string } | undefined,
   apiKey: string | undefined,

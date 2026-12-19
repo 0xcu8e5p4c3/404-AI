@@ -60,11 +60,10 @@ export default function Chat({
   const feed = useRef<HTMLDivElement>(null)
   const followLatest = useRef(true)
 
-  const llmWorkers = workers.filter(row => row.type !== 'deterministic')
   const worker =
-    llmWorkers.find(row => row.id === selected) ??
-    llmWorkers.find(row => row.slug === 'muse') ??
-    llmWorkers[0]
+    workers.find(row => row.id === selected) ??
+    workers.find(row => row.slug === 'muse') ??
+    workers[0]
 
   useEffect(() => {
     let active = true
@@ -74,9 +73,9 @@ export default function Chat({
         const enabled = rows.filter(row => row.enabled)
         setWorkers(enabled)
         const preferred = initialAgentSlug
-          ? enabled.find(row => row.slug === initialAgentSlug && row.type !== 'deterministic')
+          ? enabled.find(row => row.slug === initialAgentSlug)
           : enabled.find(row => row.slug === 'muse') ??
-            enabled.find(row => row.assigned && row.type !== 'deterministic') ??
+            enabled.find(row => row.assigned) ??
             enabled[0]
         if (preferred) setSelected(preferred.id)
       })
@@ -187,7 +186,7 @@ export default function Chat({
             <strong>#semua-pekerja</strong>
             <small>Pantau seluruh percakapan grup AI</small>
           </button>
-          {llmWorkers.map(row => (
+          {workers.map(row => (
             <button
               key={row.id}
               type="button"
@@ -257,7 +256,7 @@ export default function Chat({
               onChange={event => setSelected(event.target.value)}
               disabled={busy || !!run}
             >
-              {llmWorkers.map(row => (
+              {workers.map(row => (
                 <option key={row.id} value={row.id}>
                   {row.name} — {row.role}
                 </option>
@@ -293,22 +292,14 @@ export default function Chat({
               live?.agent_status ??
               statusLabel[live?.status ?? 'idle'] ??
               (row.assigned ? 'ONLINE' : 'IDLE')
-            const isDeterministic = row.type === 'deterministic'
             const isSelected = worker?.id === row.id
             return (
               <button
                 key={row.id}
                 type="button"
                 className={isSelected ? 'agent-status-item selected' : 'agent-status-item'}
-                disabled={isDeterministic}
-                title={
-                  isDeterministic
-                    ? `${row.name} (${row.role}) — Non-LLM`
-                    : `Balas ke ${row.name} (${row.role})`
-                }
-                onClick={() => {
-                  if (!isDeterministic) setSelected(row.id)
-                }}
+                title={`Balas ke ${row.name} (${row.role})`}
+                onClick={() => setSelected(row.id)}
               >
                 <span className="employee-avatar" aria-hidden="true">
                   {row.name.slice(0, 1)}
