@@ -77,7 +77,7 @@ Tanpa `TEST_DATABASE_URL`, suite Telegram berjalan dan suite PostgreSQL dilewati
 
 ## Percakapan Muse AI
 
-Buka **Chat** dari Mini App, pilih project, dan aktifkan pekerja yang ingin diajak bicara. Satu-satunya provider LLM adalah Muse AI (Meta Model API, https://api.meta.ai/v1, model `muse-spark-1.3`). Setiap peran memakai key Muse terisolasinya sendiri — Muse=API_KEY_MUSE_01, Arya=02, Danu=03, Baskara=04, Rangga=05, Kael=06, Nara=07, Bayu=08, Gading=09, Darma=10 (Tantra dan Surya deterministic, tanpa key) — disimpan terenkripsi di Profil (provider api_key_muse_01..10) atau sebagai env di worker, serta `MUSE_MODEL=muse-spark-1.3` dan batas panggilan harian dan bulanan yang lebih besar dari 0. Tidak ada key Muse bersama. Jalankan `npm run worker:ai`. Percakapan hanya menghasilkan jawaban teks. `npm run worker:render` tidak diperlukan untuk menguji Chat.
+Buka **Pekerja** dari Mini App dan add pekerja (nama, deskripsi, dan API key Muse AI-nya sendiri; maksimal 15 pekerja, kantor mulai kosong dan setiap pekerja muncul di mejanya di Virtual Office). Nama/deskripsi hanya tampilan aplikasi — tidak ada persona dan tidak memengaruhi agent. Satu-satunya provider LLM adalah Muse AI (Meta Model API, https://api.meta.ai/v1, model `muse-spark-1.3`); API key tiap pekerja disimpan terenkripsi di database (perlu `PROFILE_ENCRYPTION_KEY` yang sama di backend dan AI worker), serta `MUSE_MODEL=muse-spark-1.3` dan batas panggilan harian dan bulanan yang lebih besar dari 0. Tidak ada key bersama dan tidak ada fallback antar-pekerja. Jalankan `npm run worker:ai`. Percakapan hanya menghasilkan jawaban teks.
 
 ### Kalender dan log tim
 

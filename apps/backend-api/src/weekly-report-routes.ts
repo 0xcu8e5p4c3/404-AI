@@ -12,9 +12,12 @@ import {
 } from '../../../packages/agents/src/weekly-report.js'
 
 const params = z.object({ id: z.uuid() })
-const scheduleInput = z.strictObject({
+// Jadwal Report diatur Owner sendiri: setiap interval_days hari (1-30)
+// pada jam tertentu. day_of_week kolom lama, tidak dipakai lagi.
+export const scheduleInput = z.strictObject({
   enabled: z.boolean(),
-  day_of_week: z.coerce.number().int().min(0).max(6),
+  interval_days: z.coerce.number().int().min(1).max(30).default(7),
+  day_of_week: z.coerce.number().int().min(0).max(6).default(5),
   run_hour: z.coerce.number().int().min(0).max(23),
   run_minute: z.coerce.number().int().min(0).max(59),
   timezone: z.string().trim().min(1).max(64).default('Asia/Jakarta').refine(value => {
@@ -25,7 +28,7 @@ const scheduleInput = z.strictObject({
       return false
     }
   }),
-  target_agents: z.array(z.string().trim().min(1).max(40)).min(1).max(12),
+  target_agents: z.array(z.string().trim().min(1).max(40)).max(15),
 })
 
 export async function dispatchWeeklyReminders(
@@ -37,15 +40,12 @@ export async function dispatchWeeklyReminders(
 ) {
   const { rows: agents } = await client.query<{ id: string; slug: string; name: string; role: string }>(
     `select id, slug, name, role from nexus.employees
-     where slug = any($1::text[]) and enabled = true`,
+     where slug = any($1::text[]) and is_custom and enabled = true`,
     [targetSlugs],
   )
 
   const dispatched: Array<{ slug: string; name: string; run_id: string }> = []
   for (const agent of agents) {
-    // Skip deterministic engineers (Tantra & Surya)
-    if (agent.slug === 'tantra' || agent.slug === 'surya') continue
-
     await client.query(
       `insert into nexus.employee_assignments(project_id, employee_id, enabled)
        values ($1, $2, true) on conflict (project_id, employee_id) do update set enabled=true`,
@@ -79,7 +79,7 @@ export async function dispatchWeeklyReminders(
       client,
       `insert into nexus.tasks(project_id, title, description, status)
        values ($1, $2, $3, 'queued') returning *`,
-      [projectId, `Weekly Report · ${agent.name}`, `Pengingat Weekly Report minggu ${weekStart}`],
+      [projectId, `Report · ${agent.name}`, `Pengingat Report minggu ${weekStart}`],
     )
 
     const run = await requireRow(
@@ -93,11 +93,11 @@ export async function dispatchWeeklyReminders(
         conversationId,
         actor,
         {
-          employee: { slug: agent.slug, name: agent.name, role: agent.role },
+          employee: { slug: agent.slug, name: agent.name },
           text: promptText,
           skills: [],
           history: [],
-          purpose: 'chat',
+          purpose: 'report',
         },
       ],
     )
@@ -123,6 +123,27 @@ export function getLocalScheduleParts(date: Date, timezone: string) {
   const minute = Number(parts.find(p => p.type === 'minute')?.value ?? '0')
   const weekdayMap: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }
   return { dayOfWeek: weekdayMap[weekdayStr] ?? 1, hour, minute }
+}
+
+export type ReportScheduleDue = {
+  interval_days: number
+  run_hour: number
+  run_minute: number
+  timezone: string
+  last_reminded_at: string | Date | null
+}
+
+/**
+ * Jadwal Report jatuh tempo bila jam lokal sekarang sama dengan jam
+ * terjadwal dan pengingat terakhir kosong atau sudah >= interval_days
+ * hari yang lalu.
+ */
+export function isReportDue(schedule: ReportScheduleDue, now = new Date()): boolean {
+  const local = getLocalScheduleParts(now, schedule.timezone)
+  if (local.hour !== schedule.run_hour || local.minute !== schedule.run_minute) return false
+  if (!schedule.last_reminded_at) return true
+  const elapsedMs = now.getTime() - new Date(schedule.last_reminded_at).getTime()
+  return elapsedMs >= schedule.interval_days * 24 * 3600 * 1000
 }
 
 export function registerWeeklyReports(app: FastifyInstance, pool: pg.Pool, ownerId: string) {
@@ -168,13 +189,13 @@ export function registerWeeklyReports(app: FastifyInstance, pool: pg.Pool, owner
     const { id } = params.parse(request.params)
     const body = z
       .object({
-        agent_slug: z.string().trim().min(1).max(40).default('muse'),
-        agent_name: z.string().trim().min(1).max(80).default('Muse'),
+        agent_slug: z.string().trim().min(1).max(40),
+        agent_name: z.string().trim().min(1).max(80),
         report: WeeklyReportPayloadSchema,
       })
       .parse(request.body)
 
-    return http.write(request, reply, `weekly_report.create:${id}`, body, async (client, actor) => {
+    return http.write(request, reply, `report.create:${id}`, body, async (client, actor) => {
       await projectForWrite(client, id)
       const emp = await client.query<{ id: string; name: string }>(
         'select id, name from nexus.employees where slug=$1',
@@ -197,7 +218,7 @@ export function registerWeeklyReports(app: FastifyInstance, pool: pg.Pool, owner
           body.report.notes ?? '',
         ],
       )
-      await audit(client, actor, id, 'weekly_report.recorded', row.id, request.id)
+      await audit(client, actor, id, 'report.recorded', row.id, request.id)
       return row
     })
   })
@@ -207,7 +228,7 @@ export function registerWeeklyReports(app: FastifyInstance, pool: pg.Pool, owner
     return http.read(request, async client => {
       await requireRow(client, 'select id from nexus.projects where id=$1', [id])
       const { rows } = await client.query(
-        `select project_id, enabled, day_of_week, run_hour, run_minute, timezone, target_agents, last_reminded_at, updated_at
+        `select project_id, enabled, interval_days, day_of_week, run_hour, run_minute, timezone, target_agents, last_reminded_at, updated_at
          from nexus.weekly_report_schedules where project_id=$1`,
         [id],
       )
@@ -215,11 +236,12 @@ export function registerWeeklyReports(app: FastifyInstance, pool: pg.Pool, owner
         rows[0] ?? {
           project_id: id,
           enabled: false,
+          interval_days: 7,
           day_of_week: 5,
           run_hour: 18,
           run_minute: 0,
           timezone: 'Asia/Jakarta',
-          target_agents: ['muse'],
+          target_agents: [],
           last_reminded_at: null,
           updated_at: null,
         }
@@ -230,15 +252,16 @@ export function registerWeeklyReports(app: FastifyInstance, pool: pg.Pool, owner
   app.post('/api/v1/projects/:id/weekly-reports/schedule', (request, reply) => {
     const { id } = params.parse(request.params)
     const input = scheduleInput.parse(request.body)
-    return http.write(request, reply, `weekly_report.schedule:${id}`, input, async (client, actor) => {
+    return http.write(request, reply, `report.schedule:${id}`, input, async (client, actor) => {
       await projectForWrite(client, id)
       const row = await requireRow(
         client,
         `insert into nexus.weekly_report_schedules(
-           project_id, enabled, day_of_week, run_hour, run_minute, timezone, target_agents, updated_at
-         ) values ($1, $2, $3, $4, $5, $6, $7::text[], now())
+           project_id, enabled, interval_days, day_of_week, run_hour, run_minute, timezone, target_agents, updated_at
+         ) values ($1, $2, $3, $4, $5, $6, $7, $8::text[], now())
          on conflict (project_id) do update set
            enabled = excluded.enabled,
+           interval_days = excluded.interval_days,
            day_of_week = excluded.day_of_week,
            run_hour = excluded.run_hour,
            run_minute = excluded.run_minute,
@@ -246,9 +269,9 @@ export function registerWeeklyReports(app: FastifyInstance, pool: pg.Pool, owner
            target_agents = excluded.target_agents,
            updated_at = now()
          returning *`,
-        [id, input.enabled, input.day_of_week, input.run_hour, input.run_minute, input.timezone, input.target_agents],
+        [id, input.enabled, input.interval_days, input.day_of_week, input.run_hour, input.run_minute, input.timezone, input.target_agents],
       )
-      await audit(client, actor, id, 'weekly_report.schedule_saved', id, request.id)
+      await audit(client, actor, id, 'report.schedule_saved', id, request.id)
       return row
     }, 200)
   })
@@ -257,11 +280,11 @@ export function registerWeeklyReports(app: FastifyInstance, pool: pg.Pool, owner
     const { id } = params.parse(request.params)
     const body = z
       .strictObject({
-        target_agents: z.array(z.string().trim().min(1).max(40)).min(1).max(12).optional(),
+        target_agents: z.array(z.string().trim().min(1).max(40)).max(15).optional(),
       })
       .parse(request.body ?? {})
 
-    return http.write(request, reply, `weekly_report.remind:${id}`, body, async (client, actor) => {
+    return http.write(request, reply, `report.remind:${id}`, body, async (client, actor) => {
       await projectForWrite(client, id)
       let targets = body.target_agents
       if (!targets) {
@@ -269,11 +292,11 @@ export function registerWeeklyReports(app: FastifyInstance, pool: pg.Pool, owner
           'select target_agents from nexus.weekly_report_schedules where project_id=$1',
           [id],
         )
-        targets = sched.rows[0]?.target_agents ?? ['muse']
+        targets = sched.rows[0]?.target_agents ?? []
       }
       const dispatched = await dispatchWeeklyReminders(client, actor, id, targets)
       if (!dispatched.length) {
-        throw new ApiError(409, 'NO_AGENTS_TARGETED', 'Tidak ada pekerja AI LLM yang valid untuk diingatkan.')
+        throw new ApiError(409, 'NO_AGENTS_TARGETED', 'Belum ada pekerja yang dipilih untuk diminta laporan. Tambah pekerja dulu di tab Pekerja.')
       }
       await client.query(
         `insert into nexus.weekly_report_schedules(project_id, last_reminded_at, updated_at)
@@ -281,7 +304,7 @@ export function registerWeeklyReports(app: FastifyInstance, pool: pg.Pool, owner
          on conflict (project_id) do update set last_reminded_at = now(), updated_at = now()`,
         [id],
       )
-      await audit(client, actor, id, 'weekly_report.reminded', id, request.id)
+      await audit(client, actor, id, 'report.reminded', id, request.id)
       return { dispatched }
     })
   })
@@ -296,14 +319,14 @@ export function startWeeklyReportScheduler(pool: pg.Pool, ownerId: string) {
 
       const { rows } = await pool.query<{
         project_id: string
-        day_of_week: number
+        interval_days: number
         run_hour: number
         run_minute: number
         timezone: string
         target_agents: string[]
         last_reminded_at: string | null
       }>(
-        `select s.project_id, s.day_of_week, s.run_hour, s.run_minute, s.timezone, s.target_agents, s.last_reminded_at
+        `select s.project_id, s.interval_days, s.run_hour, s.run_minute, s.timezone, s.target_agents, s.last_reminded_at
          from nexus.weekly_report_schedules s
          join nexus.projects p on p.id = s.project_id
          where s.enabled = true and p.archived_at is null and p.paused_at is null`,
@@ -311,11 +334,8 @@ export function startWeeklyReportScheduler(pool: pg.Pool, ownerId: string) {
 
       const now = new Date()
       for (const sched of rows) {
-        if (sched.last_reminded_at && now.getTime() - new Date(sched.last_reminded_at).getTime() < 20 * 3600 * 1000) {
-          continue
-        }
-        const local = getLocalScheduleParts(now, sched.timezone)
-        if (local.dayOfWeek === sched.day_of_week && local.hour === sched.run_hour && local.minute === sched.run_minute) {
+        if (!sched.target_agents.length) continue
+        if (isReportDue(sched, now)) {
           await transaction(
             pool,
             async client => {

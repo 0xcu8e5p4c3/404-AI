@@ -4,9 +4,6 @@ import { z } from 'zod'
 import { getActor } from './auth.js'
 import { audit, idempotent, projectForWrite, requireRow, taskEvent } from './core.js'
 import { ApiError, transaction } from './database.js'
-import { MAJELIS_AGENT_BY_SLUG, MAJELIS_AGENTS } from '../../../packages/agents/src/index.js'
-
-const majelisSlugs = MAJELIS_AGENTS.map(agent => agent.slug)
 
 const uuid = z.uuid()
 const params = z.object({ id: uuid })
@@ -14,27 +11,6 @@ const project = z.object({ project_id: uuid })
 const name = z.string().trim().min(1).max(120)
 const instructions = z.string().trim().min(1).max(5000)
 const idempotency = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/)
-const displayInput = project.extend({
-  display_name: z.string().max(60).nullable(),
-  display_description: z.string().max(200).nullable(),
-}).strict()
-
-/**
- * Normalisasi nama/deskripsi tampilan pekerja.
- * display_name/display_description hanya tampilan aplikasi (daftar pekerja,
- * nameplate 3D, log chat) — bukan konfigurasi AI. Slug, persona, API key
- * per peran, dan input dispatch tidak terpengaruh. String kosong setelah
- * trim berarti reset ke nama/deskripsi bawaan (null).
- */
-export function normalizeDisplayField(value: string | null, maxLength: number): string | null {
-  if (value === null) return null
-  const trimmed = value.trim()
-  if (!trimmed) return null
-  if (trimmed.length > maxLength) {
-    throw new ApiError(400, 'DISPLAY_TOO_LONG', `Teks tampilan maksimal ${maxLength} karakter.`)
-  }
-  return trimmed
-}
 const envelope = (request: FastifyRequest, data: unknown) => ({
   success: true, data, meta: { request_id: request.id, timestamp: new Date().toISOString() }, error: null,
 })
@@ -52,51 +28,25 @@ export function registerEmployees(app: FastifyInstance, pool: pg.Pool, ownerId: 
     const actor = await actorFor(request)
     return envelope(request,await transaction(pool,client => work(client,actor),actor))
   }
-  app.get('/api/v1/agents', async request => {
-    await actorFor(request)
-    return envelope(request, MAJELIS_AGENTS.map(agent => ({
-      id: agent.id,
-      slug: agent.slug,
-      name: agent.name,
-      role: agent.role,
-      type: agent.type,
-      api_key_env: agent.apiKeyEnv,
-      credential_provider: agent.credentialProvider,
-      tracks: agent.tracks,
-      output_contract: agent.outputContract,
-      persona: agent.persona,
-      responsibilities: agent.responsibilities,
-      sort_order: agent.sortOrder,
-    })))
-  })
+  // Hanya pekerja bebas yang di-add Owner (is_custom). 12 peran lama tidak
+  // ditampilkan lagi di mana pun; barisnya tetap ada untuk riwayat.
   app.get('/api/v1/employees', request => {
     const { project_id } = project.parse(request.query)
     return read(request, async client => {
       await requireRow(client,'select id from nexus.projects where id=$1',[project_id])
       const { rows } = await client.query<{
-        id:string;slug:string;name:string;role:string;display_name:string|null;display_description:string|null
-        default_name:string;default_role:string;enabled:boolean;assigned:boolean;permissions:string[]
+        id:string;slug:string;name:string;role:string;desk_slot:number|null;has_api_key:boolean
+        enabled:boolean;assigned:boolean;permissions:string[]
       }>(
-        `select e.id,e.slug,coalesce(e.display_name,e.name) name,coalesce(e.display_description,e.role) role,
-         e.display_name,e.display_description,e.name default_name,e.role default_role,
+        `select e.id,e.slug,e.name,e.role,e.desk_slot,
+         e.api_key_ciphertext is not null as has_api_key,
          e.enabled,coalesce(a.enabled,false) assigned,
          coalesce(a.permissions,array[]::text[]) permissions
-         from nexus.employees e left join nexus.employee_assignments a on a.employee_id=e.id and a.project_id=$1
-         where e.slug = any($2::text[])
-         order by array_position($2::text[], e.slug)`,[project_id, majelisSlugs])
-      return rows.map(row => {
-        const meta = MAJELIS_AGENT_BY_SLUG.get(row.slug)
-        return {
-          ...row,
-          type: meta?.type ?? 'llm',
-          tracks: meta?.tracks ?? ['SHARED'],
-          output_contract: meta?.outputContract ?? 'JSON',
-          persona: meta?.persona ?? '',
-          responsibilities: meta?.responsibilities ?? [],
-          api_key_env: meta?.apiKeyEnv ?? null,
-          sort_order: meta?.sortOrder ?? 99,
-        }
-      })
+         from nexus.employees e
+         left join nexus.employee_assignments a on a.employee_id=e.id and a.project_id=$1
+         where e.is_custom and e.enabled
+         order by e.desk_slot nulls last, e.created_at`,[project_id])
+      return rows
     })
   })
   app.post('/api/v1/employees/:id/assignment', (request,reply) => {
@@ -111,31 +61,6 @@ export function registerEmployees(app: FastifyInstance, pool: pg.Pool, ownerId: 
       await audit(client,actor,input.project_id,'employee.assignment',id,request.id)
       return { ...input,employee_id:id }
     })
-  })
-  // Rename nama & deskripsi tampilan pekerja. Hanya tampilan aplikasi yang
-  // disimpan di database; konfigurasi AI (slug, persona, API key, peran)
-  // tidak berubah. Kirim null / string kosong untuk reset ke bawaan.
-  app.patch('/api/v1/employees/:id/display', (request,reply) => {
-    const { id } = params.parse(request.params)
-    const input = displayInput.parse(request.body)
-    const displayName = normalizeDisplayField(input.display_name, 60)
-    const displayDescription = normalizeDisplayField(input.display_description, 200)
-    const normalized = { project_id: input.project_id, display_name: displayName, display_description: displayDescription }
-    return write(request,reply,`employee.display:${id}:${input.project_id}`,normalized,async (client,actor) => {
-      await projectForWrite(client,input.project_id)
-      const updated = await client.query<{
-        id:string;slug:string;name:string;role:string;display_name:string|null;display_description:string|null
-        default_name:string;default_role:string
-      }>(
-        `update nexus.employees set display_name=$2,display_description=$3
-         where id=$1 and slug = any($4::text[])
-         returning id,slug,coalesce(display_name,name) name,coalesce(display_description,role) role,
-           display_name,display_description,name default_name,role default_role`,
-        [id,displayName,displayDescription,majelisSlugs])
-      if (!updated.rows[0]) throw new ApiError(404,'NOT_FOUND','Pekerja tidak ditemukan.')
-      await audit(client,actor,input.project_id,'employee.display_updated',id,request.id)
-      return updated.rows[0]
-    },200)
   })
   app.post('/api/v1/skills', (request,reply) => {
     const input = project.extend({name,instructions}).strict().parse(request.body)
@@ -193,7 +118,7 @@ export function registerEmployees(app: FastifyInstance, pool: pg.Pool, ownerId: 
     return read(request,async(client,actor)=>{
       await requireRow(client,'select id from nexus.projects where id=$1',[id])
       return (await client.query(
-        `select m.id,m.sender,m.body,m.created_at,c.id conversation_id,c.title,coalesce(e.display_name,e.name) worker_name,e.slug,
+        `select m.id,m.sender,m.body,m.created_at,c.id conversation_id,c.title,e.name worker_name,e.slug,
           r.input->>'purpose' purpose
         from nexus.messages m join nexus.conversations c on c.id=m.conversation_id and c.user_id=$2
         join nexus.employees e on e.id=c.employee_id
@@ -224,11 +149,11 @@ export function registerEmployees(app: FastifyInstance, pool: pg.Pool, ownerId: 
       const conversation = context.rows[0]
       if (!conversation) throw new ApiError(404,'NOT_FOUND','Percakapan tidak ditemukan.')
       await projectForWrite(client,conversation.project_id)
-      // Input AI tetap memakai name/role asli (konfigurasi AI). Rename
-      // display_name/display_description hanya mengubah tampilan aplikasi.
-      const worker = await client.query<{name:string;role:string}>(
-        `select e.name,e.role from nexus.employees e join nexus.employee_assignments a on e.id=a.employee_id
-         where a.project_id=$1 and e.id=$2 and e.enabled and a.enabled and 'draft'=any(a.permissions)`,
+      // Hanya pekerja bebas yang bisa diajak chat. Nama/deskripsi pekerja
+      // hanya tampilan aplikasi: input AI tidak membawa persona/peran.
+      const worker = await client.query<{slug:string;name:string}>(
+        `select e.slug,e.name from nexus.employees e join nexus.employee_assignments a on e.id=a.employee_id
+         where a.project_id=$1 and e.id=$2 and e.is_custom and e.enabled and a.enabled and 'draft'=any(a.permissions)`,
         [conversation.project_id,conversation.employee_id])
       if (!worker.rows[0]) throw new ApiError(409,'EMPLOYEE_DISABLED','Penugasan pekerja tidak aktif.')
       if(isChat){

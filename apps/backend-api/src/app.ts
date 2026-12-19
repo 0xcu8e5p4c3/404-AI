@@ -11,6 +11,7 @@ import { registerOffice, type TelegramSettings } from './office-routes.js'
 import { registerOfficeStatic } from './office-static.js'
 import { registerProfile } from './profile-routes.js'
 import { registerWeeklyReports } from './weekly-report-routes.js'
+import { registerWorkers } from './workers-routes.js'
 
 const uuid = z.uuid()
 const params = z.object({ id: uuid })
@@ -138,5 +139,6 @@ export function buildApp(pool: pg.Pool, settings: Settings) {
   registerEmployees(app, pool, settings.ownerId)
   registerProfile(app, pool, settings.ownerId, settings.profileKey, settings.githubFetch)
   registerWeeklyReports(app, pool, settings.ownerId)
+  registerWorkers(app, pool, settings.ownerId, settings.profileKey)
   return app
 }

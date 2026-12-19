@@ -7,9 +7,8 @@ import { audit, projectForWrite, requireRow, taskEvent } from './core.js'
 import { decideEmployeeApproval } from './employee-routes.js'
 import { ApiError, transaction } from './database.js'
 import { ownerHttp } from './owner-http.js'
-import { MAJELIS_AGENT_BY_SLUG, MAJELIS_AGENTS, type AgentStatus } from '../../../packages/agents/src/index.js'
 
-const majelisSlugs = MAJELIS_AGENTS.map(agent => agent.slug)
+export type AgentStatus = 'ONLINE' | 'THINKING' | 'WORKING' | 'REVIEWING' | 'RENDERING' | 'IDLE' | 'ERROR'
 function toAgentStatus(raw: string): AgentStatus {
   switch (raw) {
     case 'rendering': return 'RENDERING'
@@ -36,50 +35,35 @@ export type TelegramSettings={secret:string; miniAppUrl?:string}
 async function snapshot(pool:pg.Pool,actor:string,project:string){
   return transaction(pool,async client=>{
     const current=await requireRow(client,'select id,name,paused_at from nexus.projects where id=$1',[project])
+    // Hanya pekerja bebas yang di-add Owner. Kantor mulai kosong; setiap
+    // pekerja menempati slot mejanya (desk_slot 1..15). Status murni dari
+    // employee_runs — tidak ada lagi peran tetap / status render khusus.
     const employees=await client.query<{
-      id:string;slug:string;name:string;role:string;display_name:string|null;display_description:string|null
-      default_name:string;default_role:string;status:string;task_id:string|null;task_title:string|null
+      id:string;slug:string;name:string;role:string;desk_slot:number|null;has_api_key:boolean
+      status:string;task_id:string|null;task_title:string|null
     }>(
-      `select e.id,e.slug,coalesce(e.display_name,e.name) name,coalesce(e.display_description,e.role) role,
-        e.display_name,e.display_description,e.name default_name,e.role default_role,
-        case when e.slug='tantra' and render.id is not null then 'rendering'
-        when not e.enabled or not coalesce(a.enabled,false) then 'offline'
+      `select e.id,e.slug,e.name,e.role,e.desk_slot,
+        e.api_key_ciphertext is not null as has_api_key,
+        case when not e.enabled or not coalesce(a.enabled,false) then 'offline'
         when run.status='queued' or (run.status='running' and run.lease_expires_at<=now()) then 'thinking'
         when run.status='running' then 'working'
         when run.status='awaiting_approval' then 'waiting_approval' else 'idle' end status,
-        run.task_id,coalesce(case when render.id is not null then 'Render video · '||render.progress||'%' end,run.title) task_title
+        run.task_id,run.title task_title
        from nexus.employees e left join nexus.employee_assignments a on a.employee_id=e.id and a.project_id=$1
        left join lateral (
         select r.status,r.lease_expires_at,r.task_id,t.title from nexus.employee_runs r join nexus.tasks t on t.id=r.task_id
         where r.employee_id=e.id and r.project_id=$1 and r.status in ('queued','running','awaiting_approval')
         order by case r.status when 'running' then 0 when 'awaiting_approval' then 1 else 2 end,r.created_at limit 1
        ) run on true
-       left join lateral (
-        select id,progress from nexus.render_jobs
-        where e.slug='tantra' and project_id=$1 and state='running' and lease_expires_at>now()
-        order by updated_at desc,id limit 1
-       ) render on true
-       where e.slug = any($2::text[])
-       order by array_position($2::text[], e.slug)`,[project,majelisSlugs])
-    const enrichedEmployees = employees.rows.map(row => {
-      const meta = MAJELIS_AGENT_BY_SLUG.get(row.slug)
-      return {
-        ...row,
-        agent_type: meta?.type ?? 'llm',
-        agent_status: toAgentStatus(row.status),
-        tracks: meta?.tracks ?? ['SHARED'],
-        output_contract: meta?.outputContract ?? 'JSON',
-        sort_order: meta?.sortOrder ?? 99,
-      }
-    })
-    const renders=await client.query(
-      `select id,
-        case when state='running' and lease_expires_at<=now() then 'queued' else state end state,
-        case when state='running' and lease_expires_at<=now() then 0 else progress end progress
-       from nexus.render_jobs where project_id=$1 and state in ('queued','running') order by created_at limit 20`,[project])
+       where e.is_custom and e.enabled
+       order by e.desk_slot nulls last, e.created_at`,[project])
+    const enrichedEmployees = employees.rows.map(row => ({
+      ...row,
+      agent_status: toAgentStatus(row.status),
+    }))
     const activity=await client.query(
       'select id,event_type,resource_id,created_at from nexus.notifications where project_id=$1 order by created_at desc limit 15',[project])
-    return {project:current,employees:enrichedEmployees,renders:renders.rows,activity:activity.rows}
+    return {project:current,employees:enrichedEmployees,renders:[],activity:activity.rows}
   },actor)
 }
 
