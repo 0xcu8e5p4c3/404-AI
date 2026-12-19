@@ -361,3 +361,47 @@ test('Muse2ApiProvider fails closed when worker config is incomplete and never c
   assert.equal(calls, 0)
   assert.equal(muse2ApiProviderForWorker(undefined, config), undefined)
 })
+
+test('field user memakai ID percakapan yang sama untuk pesan berurutan dan retry', async () => {
+  const bodies: Array<Record<string, unknown>> = []
+  let calls = 0
+  const provider = providerWith(async (_url, options) => {
+    bodies.push(JSON.parse(String(options?.body)))
+    calls += 1
+    // Attempt pertama gagal transien agar retry ikut teruji.
+    return calls === 1 ? new Response(null, { status: 503 }) : okResponse()
+  })
+  const conversation = { ...input, conversation_id: 'conversation-123' }
+  await provider.draft(conversation, signal)
+  await provider.draft({ ...conversation, text: 'Pesan kedua.' }, signal)
+  await provider.draft({ ...conversation, text: 'Pesan ketiga.' }, signal)
+  assert.deepEqual(
+    bodies.map(body => body.user),
+    ['conversation-123', 'conversation-123', 'conversation-123', 'conversation-123'],
+  )
+})
+
+test('percakapan berbeda memakai user berbeda; pekerja berbeda tetap terisolasi API key-nya', async () => {
+  const seen: Array<{ user: unknown; authorization: string | null }> = []
+  const request = async (_url: string, options?: RequestInit) => {
+    seen.push({
+      user: JSON.parse(String(options?.body)).user,
+      authorization: new Headers(options?.headers).get('authorization'),
+    })
+    return okResponse()
+  }
+  const workerA = new Muse2ApiProvider(config, 'key-pekerja-a', {
+    request: request as typeof fetch, retryDelayMs: 0, logger: () => {},
+  })
+  const workerB = new Muse2ApiProvider(config, 'key-pekerja-b', {
+    request: request as typeof fetch, retryDelayMs: 0, logger: () => {},
+  })
+  await workerA.draft({ ...input, conversation_id: 'conversation-123' }, signal)
+  await workerA.draft({ ...input, conversation_id: 'conversation-456' }, signal)
+  await workerB.draft({ ...input, conversation_id: 'conversation-123' }, signal)
+  assert.deepEqual(seen, [
+    { user: 'conversation-123', authorization: 'Bearer key-pekerja-a' },
+    { user: 'conversation-456', authorization: 'Bearer key-pekerja-a' },
+    { user: 'conversation-123', authorization: 'Bearer key-pekerja-b' },
+  ])
+})
