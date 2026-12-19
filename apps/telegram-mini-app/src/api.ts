@@ -30,9 +30,12 @@ export async function apiWithMethod<T>(
   path:string, token:string|undefined, method:'PATCH'|'DELETE', body?:unknown,
 ):Promise<T>{
   const res=await fetch('/api/v1'+path,{method,
-    headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body===undefined?{}:{
-      'Content-Type':'application/json','Idempotency-Key':crypto.randomUUID(),
-    })},body:body===undefined?undefined:JSON.stringify(body)})
+    headers:{...(token?{Authorization:'Bearer '+token}:{}),
+      // Backend mewajibkan Idempotency-Key untuk semua write, termasuk
+      // DELETE tanpa body — tanpa header ini hapus pekerja selalu gagal.
+      'Idempotency-Key':crypto.randomUUID(),
+      ...(body===undefined?{}:{'Content-Type':'application/json'}),
+    },body:body===undefined?undefined:JSON.stringify(body)})
   let payload
   try{payload=await res.json()}
   catch{throw new Error(res.ok?'Respons server tidak valid.':`Server mengembalikan HTTP ${res.status}.`)}
