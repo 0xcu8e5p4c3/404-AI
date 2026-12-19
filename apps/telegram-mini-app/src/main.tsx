@@ -300,6 +300,28 @@ function App() {
 
         {error && <p className="error" role="alert">{error}</p>}
 
+        {token && project && office?.project.paused_at && (
+          <p className="error" role="alert">
+            Project sedang dijeda — antrean chat tidak diproses dan request tidak dikirim ke Muse2API.{' '}
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                void (async () => {
+                  try {
+                    await api(`/projects/${project}/control`, token, { action: 'resume' })
+                    setOffice(await api<Snapshot>(`/projects/${project}/office`, token))
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'Gagal melanjutkan project.')
+                  }
+                })()
+              }}
+            >
+              Lanjutkan project
+            </button>
+          </p>
+        )}
+
         {!token ? (
           <section className="welcome">
             <span className="mark">404 AI</span>

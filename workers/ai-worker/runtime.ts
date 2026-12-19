@@ -56,7 +56,7 @@ export function embeddedAiWorkerEnabled(env: Record<string, string | undefined>)
 // pekerja lain. Setiap kegagalan sebelum fetch dicatat alasannya (tanpa
 // API key) agar titik berhentinya request terlihat di log.
 export async function resolveWorkerProvider(
-  pool: pg.Pool,
+  pool: pg.Pool | pg.PoolClient,
   actor: string,
   employeeId: string,
   profileEncryptionKey: string | undefined,
@@ -128,8 +128,10 @@ export function startAiWorkerLoop(options: AiWorkerRuntimeOptions): {
   const processOne =
     options.processOne ??
     (async (actor: string, runSignal: AbortSignal) => {
-      engine ??= new EmployeeEngine(options.pool, actor, options.budget, employeeId =>
-        resolveWorkerProvider(options.pool, actor, employeeId, options.profileEncryptionKey, errorLog),
+      engine ??= new EmployeeEngine(options.pool, actor, options.budget, (employeeId, client) =>
+        // Pakai client transaksi klaim yang sama: tidak menunggu koneksi
+        // pool kedua dan konteks RLS-nya konsisten.
+        resolveWorkerProvider(client, actor, employeeId, options.profileEncryptionKey, errorLog),
       )
       return engine.processOne(runSignal)
     })
