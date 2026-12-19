@@ -40,10 +40,11 @@ async function snapshot(pool:pg.Pool,actor:string,project:string){
     // employee_runs — tidak ada lagi peran tetap / status render khusus.
     const employees=await client.query<{
       id:string;slug:string;name:string;role:string;desk_slot:number|null;has_api_key:boolean
+      base_url:string|null;model:string|null
       status:string;task_id:string|null;task_title:string|null
     }>(
       `select e.id,e.slug,e.name,e.role,e.desk_slot,
-        e.api_key_ciphertext is not null as has_api_key,
+        e.api_key_ciphertext is not null as has_api_key,e.base_url,e.model,
         case when not e.enabled or not coalesce(a.enabled,false) then 'offline'
         when run.status='queued' or (run.status='running' and run.lease_expires_at<=now()) then 'thinking'
         when run.status='running' then 'working'

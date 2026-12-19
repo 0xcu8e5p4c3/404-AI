@@ -32,6 +32,6 @@ Pisahkan secret development, testing dan production. Gunakan deployment stateles
 | 2 | Google Cloud project dan Drive API, OAuth client ID/secret, redirect URI, consent akun Owner, kunci enkripsi, folder root |
 | 3 | Token mesin worker terbatas, URL API, izin project dan Drive upload sesuai desain |
 | 4 | ElevenLabs API key dan voice ID yang diizinkan per channel, provider alignment jika diperlukan |
-| 6–7 | API key Muse2API per pekerja (diisi saat add pekerja di Mini App, tersimpan terenkripsi; PROFILE_ENCRYPTION_KEY sama di backend dan AI worker), `MUSE2API_BASE_URL` dan `MUSE2API_MODEL` di environment AI worker, batas panggilan |
+| 6–7 | Base URL, API key, dan Model Muse2API per pekerja (diisi saat add pekerja di Mini App; API key tersimpan terenkripsi, PROFILE_ENCRYPTION_KEY sama di backend dan AI worker), batas panggilan AI worker |
 | 8 | Telegram bot token, Telegram user ID Owner, secret webhook, URL Mini App, credential service n8n |
 | 10 | OAuth app dan akses channel YouTube, akses Graph API akun Instagram dan Facebook serta izin/app review yang berlaku |

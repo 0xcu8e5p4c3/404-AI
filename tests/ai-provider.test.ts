@@ -4,7 +4,6 @@ import {
   Muse2ApiProvider,
   ProviderError,
   isMuse2ApiConfigured,
-  muse2ApiConfigFromEnv,
   muse2ApiProviderForWorker,
   normalizeMuse2ApiEndpoint,
   type Muse2ApiConfig,
@@ -77,22 +76,67 @@ test('normalizeMuse2ApiEndpoint adds /v1 exactly once', () => {
   assert.equal(normalizeMuse2ApiEndpoint('https://user:pass@muse2api.example'), undefined)
 })
 
-test('Muse2Api config comes from MUSE2API_BASE_URL and MUSE2API_MODEL env only', () => {
-  const fromEnv = muse2ApiConfigFromEnv({
-    MUSE2API_BASE_URL: 'https://muse2api.example/v1/',
-    MUSE2API_MODEL: 'env-model',
-    MUSE2API_API_KEY: 'must-not-be-read',
-  })
-  assert.deepEqual(fromEnv, {
-    baseUrl: 'https://muse2api.example/v1/',
-    model: 'env-model',
-  })
-  assert.equal(isMuse2ApiConfigured(fromEnv), true)
+test('Konfigurasi pekerja lengkap hanya bila Base URL valid dan Model terisi', () => {
+  assert.equal(isMuse2ApiConfigured(config), true)
   assert.equal(isMuse2ApiConfigured({ baseUrl: 'https://muse2api.example' }), false)
-  assert.equal(isMuse2ApiConfigured({ model: 'env-model' }), false)
+  assert.equal(isMuse2ApiConfigured({ model: 'configured-model' }), false)
+  assert.equal(isMuse2ApiConfigured({}), false)
 })
 
-test('Muse2ApiProvider sends worker key, env model, neutral prompt, and multi-turn history', async () => {
+test('Dua pekerja memakai Base URL, Model, dan API key masing-masing; env global tidak berpengaruh', async () => {
+  const previous = {
+    MUSE2API_BASE_URL: process.env.MUSE2API_BASE_URL,
+    MUSE2API_MODEL: process.env.MUSE2API_MODEL,
+    MUSE2API_API_KEY: process.env.MUSE2API_API_KEY,
+  }
+  process.env.MUSE2API_BASE_URL = 'https://env-global.example'
+  process.env.MUSE2API_MODEL = 'env-model'
+  process.env.MUSE2API_API_KEY = 'env-key-must-not-be-read'
+  try {
+    const seen: { url: string; authorization: string | null; model: string }[] = []
+    const request = (async (url: string, options?: RequestInit) => {
+      seen.push({
+        url,
+        authorization: new Headers(options?.headers).get('Authorization'),
+        model: JSON.parse(String(options?.body)).model,
+      })
+      return okResponse()
+    }) as typeof fetch
+
+    const first = muse2ApiProviderForWorker(
+      'worker-one-key',
+      { baseUrl: 'https://satu.example', model: 'model-satu' },
+      { request, retryDelayMs: 0 },
+    )
+    const second = muse2ApiProviderForWorker(
+      'worker-two-key',
+      { baseUrl: 'https://dua.example/v1/', model: 'model-dua' },
+      { request, retryDelayMs: 0 },
+    )
+    await first!.draft(input, signal)
+    await second!.draft(input, signal)
+
+    assert.deepEqual(seen, [
+      {
+        url: 'https://satu.example/v1/chat/completions',
+        authorization: 'Bearer worker-one-key',
+        model: 'model-satu',
+      },
+      {
+        url: 'https://dua.example/v1/chat/completions',
+        authorization: 'Bearer worker-two-key',
+        model: 'model-dua',
+      },
+    ])
+  } finally {
+    for (const [name, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[name]
+      else process.env[name] = value
+    }
+  }
+})
+
+test('Muse2ApiProvider sends worker key, worker model, neutral prompt, and multi-turn history', async () => {
   const provider = providerWith(async (url, options) => {
     assert.equal(url, 'https://muse2api.example/v1/chat/completions')
     assert.equal(options?.method, 'POST')
@@ -220,7 +264,7 @@ test('Muse2ApiProvider rejects unsupported finish reasons without retry', async 
   assert.equal(calls, 1)
 })
 
-test('Muse2ApiProvider fails closed without env config and never calls fetch', async () => {
+test('Muse2ApiProvider fails closed when worker config is incomplete and never calls fetch', async () => {
   let calls = 0
   const request = async () => {
     calls++
