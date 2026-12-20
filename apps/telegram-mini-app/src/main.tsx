@@ -153,6 +153,9 @@ function App() {
     const web = window.Telegram?.WebApp
     web?.ready()
     web?.expand()
+    // Cegah geser vertikal menutup/menggeser Mini App; scroll hanya di
+    // area konten internal. Guard aman untuk klien Telegram lama.
+    try { web?.disableVerticalSwipes?.() } catch { /* abaikan */ }
     const controller = new AbortController()
     let active = true
     let timer: number | undefined

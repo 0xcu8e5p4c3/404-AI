@@ -31,6 +31,43 @@ export const scheduleInput = z.strictObject({
   target_agents: z.array(z.string().trim().min(1).max(40)).max(15),
 })
 
+export type WeeklyReportSummaryRow = {
+  agent_slug: string
+  platform: string
+  week_start: string
+  metrics: Record<string, number>
+  revenue_usd: string | number
+  created_at: string
+}
+
+/**
+ * Ringkasan Report adalah keadaan TERKINI, bukan akumulasi: report baru
+ * dari pekerja+platform yang sama MEMPERBARUI angka sebelumnya (AI memberi
+ * data 5 lalu memperbarui jadi 6, tampil 6 — bukan 11). Jadi summary hanya
+ * memakai report terbaru per (platform, agent_slug); pekerja berbeda pada
+ * platform yang sama dijumlahkan nilai terbarunya masing-masing.
+ */
+export function summarizeWeeklyReports(rows: WeeklyReportSummaryRow[]): Record<string, number> {
+  const latestByWorkerPlatform = new Map<string, WeeklyReportSummaryRow>()
+  const newestFirst = [...rows].sort(
+    (a, b) =>
+      b.created_at.localeCompare(a.created_at) || b.week_start.localeCompare(a.week_start),
+  )
+  for (const row of newestFirst) {
+    const key = `${row.platform}:${row.agent_slug}`
+    if (!latestByWorkerPlatform.has(key)) latestByWorkerPlatform.set(key, row)
+  }
+  const summary: Record<string, number> = { total_reports: rows.length, revenue_usd: 0 }
+  for (const row of latestByWorkerPlatform.values()) {
+    summary.revenue_usd = Number((summary.revenue_usd + Number(row.revenue_usd || 0)).toFixed(2))
+    for (const [k, v] of Object.entries(row.metrics ?? {})) {
+      if (k === 'revenue_usd' || typeof v !== 'number') continue
+      summary[k] = (summary[k] ?? 0) + v
+    }
+  }
+  return summary
+}
+
 export async function dispatchWeeklyReminders(
   client: pg.PoolClient,
   actor: string,
@@ -172,14 +209,7 @@ export function registerWeeklyReports(app: FastifyInstance, pool: pg.Pool, owner
         [id, query.platform ?? null],
       )
 
-      const summary: Record<string, number> = { total_reports: rows.length, revenue_usd: 0 }
-      for (const row of rows) {
-        summary.revenue_usd = Number((summary.revenue_usd + Number(row.revenue_usd || 0)).toFixed(2))
-        for (const [k, v] of Object.entries(row.metrics ?? {})) {
-          if (k === 'revenue_usd' || typeof v !== 'number') continue
-          summary[k] = (summary[k] ?? 0) + v
-        }
-      }
+      const summary = summarizeWeeklyReports(rows)
 
       return { platform: query.platform ?? 'all', summary, items: rows }
     })
@@ -273,6 +303,18 @@ export function registerWeeklyReports(app: FastifyInstance, pool: pg.Pool, owner
       )
       await audit(client, actor, id, 'report.schedule_saved', id, request.id)
       return row
+    }, 200)
+  })
+
+  app.delete('/api/v1/projects/:id/weekly-reports/schedule', (request, reply) => {
+    const { id } = params.parse(request.params)
+    return http.write(request, reply, `report.schedule_delete:${id}`, {}, async (client, actor) => {
+      await projectForWrite(client, id)
+      // Idempoten: belum ada jadwal pun hapus tetap berhasil; setelah
+      // terhapus scheduler tidak lagi menemukan jadwal untuk dipicu.
+      await client.query('delete from nexus.weekly_report_schedules where project_id=$1', [id])
+      await audit(client, actor, id, 'report.schedule_deleted', id, request.id)
+      return { deleted: true }
     }, 200)
   })
 

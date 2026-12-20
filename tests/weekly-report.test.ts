@@ -4,10 +4,12 @@ import {
   buildWeeklyReportReminderPrompt,
   extractWeeklyReportsFromText,
 } from '../packages/agents/src/weekly-report.js'
+import { buildApp } from '../apps/backend-api/src/app.js'
 import {
   getLocalScheduleParts,
   isReportDue,
   scheduleInput,
+  summarizeWeeklyReports,
 } from '../apps/backend-api/src/weekly-report-routes.js'
 
 test('Report: extracts Adobe Stock, YT Short, and FB Pro JSON from AI chat messages', () => {
@@ -90,4 +92,75 @@ test('Report: interval_days divalidasi 1-30 dan jadwal jatuh tempo per interval'
     isReportDue({ ...schedule, last_reminded_at: '2026-12-17T11:00:00Z' }, now),
     true,
   )
+})
+
+
+test('Report summary: data terbaru memperbarui, bukan menjumlah (5 lalu 6 tampil 6)', () => {
+  const summary = summarizeWeeklyReports([
+    {
+      agent_slug: 'worker-azusa', platform: 'adobe_stock', week_start: '2026-12-14',
+      metrics: { uploaded: 5, revenue_usd: 10 }, revenue_usd: '10.00',
+      created_at: '2026-12-19T10:00:00.000Z',
+    },
+    {
+      agent_slug: 'worker-azusa', platform: 'adobe_stock', week_start: '2026-12-14',
+      metrics: { uploaded: 6, revenue_usd: 12 }, revenue_usd: '12.00',
+      created_at: '2026-12-20T10:00:00.000Z',
+    },
+  ])
+  assert.equal(summary.uploaded, 6)
+  assert.equal(summary.revenue_usd, 12)
+  assert.equal(summary.total_reports, 2)
+})
+
+test('Report summary: dua pekerja platform sama dijumlah nilai terbarunya, platform berbeda terpisah', () => {
+  const summary = summarizeWeeklyReports([
+    {
+      agent_slug: 'worker-a', platform: 'yt_short', week_start: '2026-12-14',
+      metrics: { views: 100, revenue_usd: 5 }, revenue_usd: '5.00',
+      created_at: '2026-12-19T10:00:00.000Z',
+    },
+    {
+      agent_slug: 'worker-a', platform: 'yt_short', week_start: '2026-12-14',
+      metrics: { views: 150, revenue_usd: 7 }, revenue_usd: '7.00',
+      created_at: '2026-12-20T10:00:00.000Z',
+    },
+    {
+      agent_slug: 'worker-b', platform: 'yt_short', week_start: '2026-12-14',
+      metrics: { views: 200, revenue_usd: 9 }, revenue_usd: '9.00',
+      created_at: '2026-12-20T11:00:00.000Z',
+    },
+    {
+      agent_slug: 'worker-a', platform: 'fb_pro', week_start: '2026-12-14',
+      metrics: { views: 40, revenue_usd: 2 }, revenue_usd: '2.00',
+      created_at: '2026-12-20T12:00:00.000Z',
+    },
+  ])
+  // yt_short: 150 (terbaru A) + 200 (B); fb_pro: 40 (A) -> views total 390.
+  assert.equal(summary.views, 390)
+  assert.equal(summary.revenue_usd, 18)
+})
+
+
+test('Hapus jadwal Report tanpa token ditolak 401', async () => {
+  const dummyPool = {
+    query: async () => {
+      throw new Error('database tidak boleh disentuh pada test ini')
+    },
+  }
+  const app = buildApp(dummyPool as never, {
+    botToken: 'test-token',
+    ownerId: '1',
+    profileKey: 'a'.repeat(64),
+  })
+  try {
+    const res = await app.inject({
+      method: 'DELETE',
+      url: '/api/v1/projects/22222222-2222-4222-8222-222222222222/weekly-reports/schedule',
+      headers: { 'idempotency-key': 'test-schedule-delete-1' },
+    })
+    assert.equal(res.statusCode, 401)
+  } finally {
+    await app.close()
+  }
 })

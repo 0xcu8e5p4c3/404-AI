@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { api, type Employee } from './api'
+import { api, apiWithMethod, type Employee } from './api'
 
 type Platform = 'adobe_stock' | 'yt_short' | 'fb_pro'
 
@@ -39,6 +39,16 @@ const PLATFORMS: { id: Platform; label: string }[] = [
 ]
 
 const INTERVAL_OPTIONS = [1, 2, 3, 7, 14, 30]
+
+const DEFAULT_SCHEDULE: ScheduleData = {
+  enabled: false,
+  interval_days: 7,
+  run_hour: 18,
+  run_minute: 0,
+  timezone: 'Asia/Jakarta',
+  target_agents: [],
+  last_reminded_at: null,
+}
 
 function metricCards(platform: Platform, summary: Record<string, number>) {
   const rev = `$${Number(summary.revenue_usd ?? 0).toFixed(2)}`
@@ -84,15 +94,7 @@ export default function Report({ token, project }: { token: string; project: str
   const [platform, setPlatform] = useState<Platform>('adobe_stock')
   const [data, setData] = useState<ReportResponse>({ platform: 'adobe_stock', summary: {}, items: [] })
   const [workers, setWorkers] = useState<Employee[]>([])
-  const [schedule, setSchedule] = useState<ScheduleData>({
-    enabled: false,
-    interval_days: 7,
-    run_hour: 18,
-    run_minute: 0,
-    timezone: 'Asia/Jakarta',
-    target_agents: [],
-    last_reminded_at: null,
-  })
+  const [schedule, setSchedule] = useState<ScheduleData>(DEFAULT_SCHEDULE)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -144,6 +146,24 @@ export default function Report({ token, project }: { token: string; project: str
       setNotice('Jadwal pengingat Report tersimpan.')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal menyimpan jadwal.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function deleteSchedule() {
+    if (!window.confirm('Hapus jadwal meminta Report? Sistem tidak akan lagi meminta laporan otomatis sampai jadwal dibuat lagi.')) {
+      return
+    }
+    setBusy(true)
+    setNotice('')
+    setError('')
+    try {
+      await apiWithMethod(`/projects/${project}/weekly-reports/schedule`, token, 'DELETE')
+      setSchedule(DEFAULT_SCHEDULE)
+      setNotice('Jadwal Report dihapus.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal menghapus jadwal.')
     } finally {
       setBusy(false)
     }
@@ -301,6 +321,9 @@ export default function Report({ token, project }: { token: string; project: str
             <button disabled={busy || !workers.length}>{busy ? 'Memproses…' : 'Simpan Jadwal'}</button>
             <button type="button" className="secondary" disabled={busy || !schedule.target_agents.length} onClick={() => void remindNow()}>
               Minta Report Sekarang
+            </button>
+            <button type="button" className="secondary" disabled={busy} onClick={() => void deleteSchedule()}>
+              Hapus jadwal
             </button>
           </div>
           {schedule.last_reminded_at && (
