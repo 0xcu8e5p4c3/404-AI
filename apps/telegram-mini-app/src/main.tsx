@@ -1,35 +1,20 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { api, apiWithMethod, type Employee, type Resource, type Snapshot } from './api'
+import { api, type Resource, type Snapshot } from './api'
 import Chat from './Chat'
-import OfficeMap from './OfficeMap'
+import Office2D from './Office2D'
 import Report from './Report'
 import { Workers } from './Workers'
+import { IconAlert } from './icons'
 import './style.css'
 
-type Panel = 'Virtual Office' | 'Grup Chat' | 'Report' | 'Pekerja'
-const nav = [
-  { label: 'Virtual Office', panel: 'Virtual Office', icon: '◫' },
-  { label: 'Grup Chat', panel: 'Grup Chat', icon: '◌' },
-  { label: 'Report', panel: 'Report', icon: '▤' },
-  { label: 'Pekerja', panel: 'Pekerja', icon: '◈' },
-] as const
-
-const statusLabel: Record<string, string> = {
-  idle: 'ONLINE',
-  working: 'WORKING',
-  rendering: 'RENDERING',
-  thinking: 'THINKING',
-  waiting_approval: 'REVIEWING',
-  offline: 'IDLE',
-  failed: 'ERROR',
-}
+type Panel = 'Kantor' | 'Grup Chat' | 'Pekerja' | 'Report'
+const nav: Panel[] = ['Kantor', 'Grup Chat', 'Pekerja', 'Report']
 
 function Opening() {
   return (
     <div className="opening" role="status" aria-label="Memuat 404 AI">
       <div className="opening-mark" aria-hidden="true">
-        <span className="opening-corner" />
         <strong>404</strong>
         <span className="opening-ai">AI</span>
       </div>
@@ -40,114 +25,15 @@ function Opening() {
   )
 }
 
-function WorkerEditForm({
-  token,
-  employee,
-  onSaved,
-  onError,
-}: {
-  token: string
-  employee: Employee
-  onSaved: () => Promise<void>
-  onError: (message: string) => void
-}) {
-  const [name, setName] = useState(employee.name)
-  const [description, setDescription] = useState(employee.role)
-  const [saving, setSaving] = useState(false)
-
-  async function save() {
-    const patch: { name?: string; description?: string } = {}
-    if (name.trim() && name.trim() !== employee.name) patch.name = name.trim()
-    if (description.trim() && description.trim() !== employee.role) patch.description = description.trim()
-    if (!Object.keys(patch).length) {
-      onError('Tidak ada perubahan untuk disimpan.')
-      return
-    }
-    setSaving(true)
-    try {
-      await apiWithMethod(`/workers/${employee.id}`, token, 'PATCH', patch)
-      onError('')
-      await onSaved()
-    } catch (problem) {
-      onError(problem instanceof Error ? problem.message : 'Gagal menyimpan pekerja.')
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <form
-      className="display-name-form"
-      onSubmit={event => {
-        event.preventDefault()
-        void save()
-      }}
-    >
-      <label>
-        Nama
-        <input value={name} maxLength={60} onChange={event => setName(event.target.value)} />
-      </label>
-      <label>
-        Deskripsi
-        <input value={description} maxLength={200} onChange={event => setDescription(event.target.value)} />
-      </label>
-      <p className="display-name-note">
-        Nama dan deskripsi hanya tampilan aplikasi — tidak ada persona dan tidak memengaruhi agent. Ganti API key
-        atau hapus pekerja di tab Pekerja.
-      </p>
-      <div className="settings-actions">
-        <button type="submit" disabled={saving}>
-          {saving ? 'Menyimpan…' : 'Simpan nama & deskripsi'}
-        </button>
-      </div>
-    </form>
-  )
-}
-
 function App() {
   const [token, setToken] = useState('')
   const [opening, setOpening] = useState(true)
   const [project, setProject] = useState('')
-  const [panel, setPanel] = useState<Panel>('Virtual Office')
+  const [panel, setPanel] = useState<Panel>('Kantor')
   const [office, setOffice] = useState<Snapshot>()
-  const [worker, setWorker] = useState('')
   const [chatAgentSlug, setChatAgentSlug] = useState<string | undefined>()
+  const [focusWorkerForm, setFocusWorkerForm] = useState(0)
   const [error, setError] = useState('')
-  const [connection, setConnection] = useState('Memuat')
-  const [motion, setMotion] = useState(() => !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
-  const [expanded, setExpanded] = useState(false)
-  const stage = useRef<HTMLDivElement>(null)
-  const native = useRef(false)
-
-  useEffect(() => {
-    if (!expanded) return
-    const close = () => {
-      if (document.fullscreenElement === stage.current) native.current = true
-      else if (native.current) {
-        native.current = false
-        setExpanded(false)
-      }
-    }
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !document.fullscreenElement) setExpanded(false)
-    }
-    const previous = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
-    document.addEventListener('fullscreenchange', close)
-    document.addEventListener('keydown', escape)
-    return () => {
-      native.current = false
-      document.body.style.overflow = previous
-      document.removeEventListener('fullscreenchange', close)
-      document.removeEventListener('keydown', escape)
-    }
-  }, [expanded])
-
-  async function toggleExpanded() {
-    setExpanded(!expanded)
-    if (expanded && document.fullscreenElement === stage.current) await document.exitFullscreen().catch(() => {})
-    if (!expanded && stage.current?.requestFullscreen) await stage.current.requestFullscreen().catch(() => {})
-  }
 
   useEffect(() => {
     const web = window.Telegram?.WebApp
@@ -216,7 +102,7 @@ function App() {
   }, [token])
 
   useEffect(() => {
-    if (!token || !project || !['Virtual Office', 'Grup Chat'].includes(panel)) return
+    if (!token || !project || !['Kantor', 'Grup Chat'].includes(panel)) return
     let active = true
     let socket: WebSocket | undefined
     let retry = 0
@@ -242,15 +128,11 @@ function App() {
         if (!active) return
         try {
           const data = JSON.parse(event.data)
-          if (data.type === 'office.snapshot') {
-            setOffice(data.data)
-            setConnection('Terhubung')
-          }
+          if (data.type === 'office.snapshot') setOffice(data.data)
         } catch {}
       }
       socket.onclose = () => {
         if (!active) return
-        setConnection('Memuat berkala')
         retry = window.setTimeout(connect, 8000)
       }
       socket.onerror = () => socket?.close()
@@ -272,17 +154,6 @@ function App() {
     }
   }, [token, project, panel])
 
-  const selected = office?.employees.find(item => item.id === worker)
-
-  async function reloadOffice() {
-    if (!token || !project) return
-    try {
-      setOffice(await api<Snapshot>(`/projects/${project}/office`, token))
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : 'Permintaan gagal.')
-    }
-  }
-
   if (opening) return <Opening />
 
   return (
@@ -291,24 +162,40 @@ function App() {
         <span className="brand-wordmark" aria-label="404 AI">
           404<span>AI</span>
         </span>
+        {token && (
+          <nav className="tab-pills" aria-label="Navigasi">
+            {nav.map(item => (
+              <button
+                key={item}
+                type="button"
+                className={panel === item ? 'tab-pill chosen' : 'tab-pill'}
+                aria-current={panel === item ? 'page' : undefined}
+                onClick={() => {
+                  setPanel(item)
+                  setError('')
+                }}
+              >
+                {item}
+              </button>
+            ))}
+          </nav>
+        )}
       </header>
 
       <main>
-        <header className="top">
-          <div>
-            <p>Virtual Office · Grup Chat · Report · Pekerja</p>
-            <h1>{token ? panel : '404 AI Virtual Office'}</h1>
-          </div>
-        </header>
-
-        {error && <p className="error" role="alert">{error}</p>}
+        {error && (
+          <p className="banner banner-error" role="alert">
+            <IconAlert /> {error}
+          </p>
+        )}
 
         {token && project && office?.project.paused_at && (
-          <p className="error" role="alert">
-            Project sedang dijeda — antrean chat tidak diproses dan request tidak dikirim ke Muse2API.{' '}
+          <p className="banner banner-amber" role="alert">
+            <IconAlert />
+            <span>Project sedang dijeda — antrean chat tidak diproses dan request tidak dikirim ke Muse2API.</span>
             <button
               type="button"
-              className="secondary"
+              className="btn-secondary"
               onClick={() => {
                 void (async () => {
                   try {
@@ -326,161 +213,50 @@ function App() {
         )}
 
         {!token ? (
-          <section className="welcome">
+          <section className="card welcome">
             <span className="mark">404 AI</span>
-            <p>Buka Mini App dari bot Telegram 404 AI untuk masuk sebagai Owner, memantau Virtual Office 3D, dan mengelola pekerja beserta API key-nya.</p>
+            <h2>Kantor pekerja AI-mu</h2>
+            <p>Buka Mini App dari bot Telegram 404 AI untuk masuk sebagai Owner, memantau kantor, dan mengelola pekerja beserta API key-nya.</p>
           </section>
+        ) : !project ? (
+          <section className="card">
+            <h2>Menyiapkan Kantor 404 AI…</h2>
+            <p>Memuat ruang kerja dan pekerja AI.</p>
+          </section>
+        ) : panel === 'Kantor' ? (
+          <Office2D
+            key={project}
+            employees={office?.employees ?? []}
+            onChat={employee => {
+              setChatAgentSlug(employee.slug)
+              setPanel('Grup Chat')
+            }}
+            onAddWorker={() => {
+              setFocusWorkerForm(value => value + 1)
+              setPanel('Pekerja')
+            }}
+          />
+        ) : panel === 'Grup Chat' ? (
+          <Chat
+            key={project}
+            token={token}
+            project={project}
+            initialAgentSlug={chatAgentSlug}
+          />
+        ) : panel === 'Pekerja' ? (
+          <Workers
+            token={token}
+            project={project}
+            focusFormSignal={focusWorkerForm}
+            onChat={slug => {
+              setChatAgentSlug(slug)
+              setPanel('Grup Chat')
+            }}
+          />
         ) : (
-          <>
-            {panel === 'Pekerja' && project && <Workers token={token} project={project} />}
-
-            {!project && (
-              <section className="block">
-                <h2>Menyiapkan Kantor 404 AI…</h2>
-                <p>Memuat ruang kerja dan pekerja AI.</p>
-              </section>
-            )}
-
-            {project && panel === 'Virtual Office' && (
-              <>
-                <section className="office-console" aria-label="Virtual Office 3D 404 AI">
-                  <div ref={stage} className={expanded ? 'office-stage is-expanded' : 'office-stage'}>
-                    <div className="office-toolbar">
-                      <h2>Virtual Office 3D ({office?.employees.length ?? 0}/15 Pekerja)</h2>
-                      <div className="office-tools">
-                        <button
-                          type="button"
-                          className="secondary motion-toggle"
-                          aria-pressed={motion}
-                          onClick={() => setMotion(value => !value)}
-                        >
-                          {motion ? 'Jeda animasi' : 'Nyalakan animasi'}
-                        </button>
-                        <button
-                          type="button"
-                          className="secondary motion-toggle"
-                          aria-pressed={expanded}
-                          onClick={() => void toggleExpanded()}
-                        >
-                          {expanded ? 'Tutup layar penuh' : 'Layar penuh'}
-                        </button>
-                      </div>
-                    </div>
-                    <OfficeMap key={project} employees={office?.employees ?? []} onChoose={setWorker} motion={motion} />
-                  </div>
-
-                  <aside className="office-live">
-                    <div className="activity-heading">
-                      <h2>Pekerja AI</h2>
-                      <span className="connection">{connection}</span>
-                    </div>
-                    <div className="employee-feed">
-                      {office && !office.employees.length && (
-                        <p className="log-empty">
-                          Belum ada pekerja. Tambah pekerja di tab Pekerja beserta API key-nya, lalu pekerja akan
-                          muncul di kantor ini.
-                        </p>
-                      )}
-                      {office?.employees.map(item => {
-                        const status = item.agent_status ?? statusLabel[item.status] ?? item.status
-                        return (
-                          <button
-                            key={item.id}
-                            className={worker === item.id ? 'selected' : ''}
-                            onClick={() => setWorker(item.id)}
-                          >
-                            <span aria-hidden="true" className={`employee-avatar ${item.slug}`}>
-                              {item.name.slice(0, 1)}
-                            </span>
-                            <span className="employee-copy">
-                              <strong>{item.name}</strong>
-                              <small>{item.role}</small>
-                              <small>
-                                <span className={`dot ${item.status}`} />
-                                {status}
-                              </small>
-                            </span>
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </aside>
-                </section>
-
-                {selected && (
-                  <section className="block">
-                    <h2>
-                      {selected.name} — {selected.role}
-                    </h2>
-                    <p>
-                      Status: {selected.agent_status ?? statusLabel[selected.status] ?? selected.status} · Meja{' '}
-                      {selected.desk_slot ?? '-'} · {selected.has_api_key ? 'API key terpasang' : 'Tanpa API key'}
-                    </p>
-                    <WorkerEditForm
-                      key={selected.id}
-                      token={token}
-                      employee={selected}
-                      onSaved={reloadOffice}
-                      onError={setError}
-                    />
-                    <div className="settings-actions">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setChatAgentSlug(selected.slug)
-                          setPanel('Grup Chat')
-                        }}
-                      >
-                        Balas di Grup Chat
-                      </button>
-                      <button
-                        type="button"
-                        className="secondary"
-                        onClick={() => setPanel('Pekerja')}
-                      >
-                        Atur Pekerja
-                      </button>
-                    </div>
-                  </section>
-                )}
-              </>
-            )}
-
-            {project && panel === 'Grup Chat' && (
-              <Chat
-                key={project}
-                token={token}
-                project={project}
-                liveEmployees={office?.employees ?? []}
-                initialAgentSlug={chatAgentSlug}
-              />
-            )}
-
-            {project && panel === 'Report' && (
-              <Report key={project} token={token} project={project} />
-            )}
-          </>
+          <Report key={project} token={token} project={project} />
         )}
       </main>
-
-      {token && (
-        <nav className="bottom-nav" aria-label="Navigasi">
-          {nav.map(item => (
-            <button
-              key={item.label}
-              className={panel === item.panel ? 'chosen' : ''}
-              aria-current={panel === item.panel ? 'page' : undefined}
-              onClick={() => {
-                setPanel(item.panel)
-                setError('')
-              }}
-            >
-              <span aria-hidden="true">{item.icon}</span>
-              {item.label}
-            </button>
-          ))}
-        </nav>
-      )}
     </div>
   )
 }
