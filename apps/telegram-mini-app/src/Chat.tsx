@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { api, type Employee } from './api'
+import { api } from './api'
+import { slotColor } from './theme'
+import { IconSend, IconUsers } from './icons'
 
 type Worker = {
   id: string
@@ -53,28 +55,20 @@ const failure: Record<string, string> = {
   PROVIDER_UNAVAILABLE: 'Provider gagal menjawab. Periksa API key atau kuota pekerja ini.',
 }
 
-// Warna avatar per slot meja (1..15), selaras pekerja di Virtual Office.
-const SLOT_COLORS = [
-  '#2563eb', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6',
-  '#ec4899', '#06b6d4', '#14b8a6', '#6366f1', '#f97316',
-  '#22c55e', '#0ea5e9', '#a855f7', '#eab308', '#f43f5e',
-]
-
-const slotColor = (slot?: number | null) =>
-  SLOT_COLORS[slot && slot >= 1 && slot <= 15 ? slot - 1 : 0]
-
 const timeLabel = (iso: string) =>
-  new Date(iso).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+  new Date(iso).toLocaleTimeString('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Asia/Jakarta',
+  })
 
 export default function Chat({
   token,
   project,
-  liveEmployees = [],
   initialAgentSlug,
 }: {
   token: string
   project: string
-  liveEmployees?: Employee[]
   initialAgentSlug?: string
 }) {
   const [workers, setWorkers] = useState<Worker[]>([])
@@ -292,193 +286,191 @@ export default function Chat({
     }
   }
 
-  const statusDot = (row: Worker) => {
-    const live = liveEmployees.find(e => e.id === row.id || e.slug === row.slug)
-    const status = live?.status ?? (row.assigned ? 'idle' : 'offline')
-    return <span className={`dot ${status}`} aria-hidden="true" />
+  const insertMention = (name: string) => {
+    setText(current => {
+      const mention = `@${name} `
+      return current.includes(mention.trim()) ? current : current + (current && !current.endsWith(' ') ? ' ' : '') + mention
+    })
   }
 
+  const ownerBubble = (id: string, body: string, createdAt: string) => (
+    <div key={id} className="bubble-row owner">
+      <div className="bubble owner">
+        <p>{body}</p>
+      </div>
+      <span className="bubble-caption">
+        Kamu · <time>{timeLabel(createdAt)} WIB</time>
+      </span>
+    </div>
+  )
+
+  const workerBubble = (
+    id: string,
+    name: string,
+    slot: number | null | undefined,
+    body: string,
+    createdAt: string,
+  ) => (
+    <div key={id} className="bubble-row worker">
+      <span className="avatar small" style={{ background: slotColor(slot) }} aria-hidden="true">
+        {name.slice(0, 1).toUpperCase()}
+      </span>
+      <div className="bubble-stack">
+        <span className="bubble-name" style={{ color: slotColor(slot) }}>{name}</span>
+        <div className="bubble worker">
+          <p>{body}</p>
+          <time>{timeLabel(createdAt)} WIB</time>
+        </div>
+      </div>
+    </div>
+  )
+
   return (
-    <section className="bubble-chat" aria-label="Grup Chat dan chat pribadi pekerja">
-      <aside className="chat-list" aria-label="Daftar percakapan">
+    <section className="chat-panel-card" aria-label="Grup Chat dan chat pribadi pekerja">
+      <div className="chat-chips" aria-label="Daftar percakapan">
         <button
           type="button"
-          className={isGroup ? 'chat-list-item selected' : 'chat-list-item'}
+          className={isGroup ? 'chip chosen' : 'chip'}
           onClick={() => chooseRoom('group')}
         >
-          <span className="chat-avatar group" aria-hidden="true">G</span>
-          <span className="chat-list-copy">
-            <strong>Grup</strong>
-            <small>Semua pekerja ({workers.length})</small>
-          </span>
+          <IconUsers size={16} /> Grup bersama
         </button>
         {workers.map(row => (
           <button
             key={row.id}
             type="button"
-            className={room === row.id ? 'chat-list-item selected' : 'chat-list-item'}
+            className={room === row.id ? 'chip chosen' : 'chip'}
             onClick={() => chooseRoom(row.id)}
           >
-            <span
-              className="chat-avatar"
-              style={{ background: slotColor(row.desk_slot) }}
-              aria-hidden="true"
-            >
-              {row.name.slice(0, 1).toUpperCase()}
-            </span>
-            <span className="chat-list-copy">
-              <strong>{statusDot(row)}{row.name}</strong>
-              <small>{row.role}</small>
-            </span>
+            <span className="chip-dot" style={{ background: slotColor(row.desk_slot) }} aria-hidden="true" />
+            {row.name}
           </button>
         ))}
-      </aside>
-
-      <div className="chat-panel">
-        <header className="chat-panel-head">
-          <h2>{isGroup ? 'Grup' : worker?.name ?? 'Chat Pribadi'}</h2>
-          <small>
-            {isGroup
-              ? 'Pesan dibalas semua pekerja — sebut @Nama untuk pekerja tertentu'
-              : worker?.role ?? 'Chat pribadi satu lawan satu'}
-          </small>
-        </header>
-
-        <div
-          className="bubble-timeline"
-          role="log"
-          aria-label={isGroup ? 'Pesan grup' : 'Pesan pribadi'}
-          ref={feed}
-          onScroll={event => {
-            const node = event.currentTarget
-            followLatest.current = node.scrollHeight - node.scrollTop - node.clientHeight < 100
-          }}
-        >
-          {!workers.length ? (
-            <p className="log-empty">
-              Belum ada pekerja. Tambah pekerja di tab Pekerja beserta API key-nya, lalu pekerja akan
-              muncul di kantor dan bisa diajak chat di sini.
-            </p>
-          ) : isGroup && !groupMessages.length && !optimisticVisible.length ? (
-            <p className="log-empty">
-              Belum ada pesan di grup. Tulis pesan pertama — semua pekerja akan membalas, atau sebut
-              @Nama untuk pekerja tertentu.
-            </p>
-          ) : !isGroup && !visiblePrivate.length && !optimisticVisible.length ? (
-            <p className="log-empty">Belum ada pesan pribadi dengan {worker?.name}. Tulis pesan pertama di bawah.</p>
-          ) : null}
-
-          {isGroup
-            ? groupMessages.map(message =>
-                message.sender === 'owner' ? (
-                  <div key={message.id} className="bubble-row owner">
-                    <div className="bubble owner">
-                      <p>{message.body}</p>
-                      <time>{timeLabel(message.created_at)}</time>
-                    </div>
-                  </div>
-                ) : (
-                  <div key={message.id} className="bubble-row worker">
-                    <span
-                      className="chat-avatar"
-                      style={{ background: slotColor(message.desk_slot) }}
-                      aria-hidden="true"
-                    >
-                      {(message.worker_name ?? 'P').slice(0, 1).toUpperCase()}
-                    </span>
-                    <div className="bubble-stack">
-                      <span className="bubble-name">{message.worker_name ?? 'Pekerja'}</span>
-                      <div className="bubble worker">
-                        <p>{message.body}</p>
-                        <time>{timeLabel(message.created_at)}</time>
-                      </div>
-                    </div>
-                  </div>
-                ),
-              )
-            : visiblePrivate.map(message =>
-                message.sender === 'owner' ? (
-                  <div key={message.id} className="bubble-row owner">
-                    <div className="bubble owner">
-                      <p>{message.body}</p>
-                      <time>{timeLabel(message.created_at)}</time>
-                    </div>
-                  </div>
-                ) : (
-                  <div key={message.id} className="bubble-row worker">
-                    <span
-                      className="chat-avatar"
-                      style={{ background: slotColor(worker?.desk_slot) }}
-                      aria-hidden="true"
-                    >
-                      {(worker?.name ?? 'P').slice(0, 1).toUpperCase()}
-                    </span>
-                    <div className="bubble worker">
-                      <p>{message.body}</p>
-                      <time>{timeLabel(message.created_at)}</time>
-                    </div>
-                  </div>
-                ),
-              )}
-
-          {optimisticVisible.map(item => (
-            <div key={item.id} className="bubble-row owner">
-              <div className="bubble owner">
-                <p>{item.body}</p>
-                <time>{timeLabel(new Date().toISOString())}</time>
-              </div>
-            </div>
-          ))}
-
-          {waiting &&
-            (() => {
-              // Antre >60 detik tanpa diambil AI worker hampir pasti berarti
-              // worker tidak memproses (service mati/baru bangun/budget 0),
-              // bukan agent yang lambat — katakan apa adanya.
-              const stuck = roomPending.filter(
-                run => run.status !== 'running' && now - run.since > 60_000,
-              )
-              return (
-                <p className="log-status bubble-waiting" role="status">
-                  {stuck.length
-                    ? `Menunggu AI worker memproses… (${stuck.map(run => run.name).join(', ')} masih antre ` +
-                      `${Math.floor((now - Math.min(...stuck.map(run => run.since))) / 1000)} detik. ` +
-                      'Pastikan service backend berjalan dan AI_DAILY_CALL_LIMIT/AI_MONTHLY_CALL_LIMIT lebih besar dari 0.)'
-                    : `${roomPending.map(run => run.name).join(', ')} sedang membalas…`}
-                </p>
-              )
-            })()}
-        </div>
-
-        <form className="bubble-composer" onSubmit={send}>
-          <div className="message-input">
-            <textarea
-              rows={2}
-              value={text}
-              onChange={event => setText(event.target.value)}
-              onKeyDown={event => {
-                if (event.key === 'Enter' && !event.shiftKey) {
-                  event.preventDefault()
-                  event.currentTarget.form?.requestSubmit()
-                }
-              }}
-              disabled={busy || waiting || !workers.length}
-              placeholder={
-                !workers.length
-                  ? 'Belum ada pekerja'
-                  : isGroup
-                    ? 'Tulis pesan ke grup… sebut @Nama untuk pekerja tertentu'
-                    : `Tulis pesan untuk ${worker?.name}…`
-              }
-              aria-label="Pesan"
-            />
-            <button disabled={busy || waiting || !workers.length || !text.trim()}>
-              {waiting ? 'Menunggu…' : 'Kirim'}
-            </button>
-          </div>
-          {notice && <p className="error" role="alert">{notice}</p>}
-        </form>
       </div>
+
+      <header className="chat-head">
+        <h2>{isGroup ? 'Grup bersama' : worker?.name ?? 'Chat Pribadi'}</h2>
+        <small>
+          {isGroup
+            ? `Pesan dibalas semua pekerja (${workers.length}) — sebut @Nama untuk pekerja tertentu`
+            : worker?.role ?? 'Chat pribadi satu lawan satu'}
+        </small>
+      </header>
+
+      <div
+        className="bubble-timeline"
+        role="log"
+        aria-label={isGroup ? 'Pesan grup' : 'Pesan pribadi'}
+        ref={feed}
+        onScroll={event => {
+          const node = event.currentTarget
+          followLatest.current = node.scrollHeight - node.scrollTop - node.clientHeight < 100
+        }}
+      >
+        {!workers.length ? (
+          <p className="log-empty">
+            Belum ada pekerja. Tambah pekerja di tab Pekerja beserta API key-nya, lalu pekerja akan
+            muncul di kantor dan bisa diajak chat di sini.
+          </p>
+        ) : isGroup && !groupMessages.length && !optimisticVisible.length ? (
+          <p className="log-empty">
+            Belum ada pesan di grup. Tulis pesan pertama — semua pekerja akan membalas, atau sebut
+            @Nama untuk pekerja tertentu.
+          </p>
+        ) : !isGroup && !visiblePrivate.length && !optimisticVisible.length ? (
+          <p className="log-empty">Belum ada pesan pribadi dengan {worker?.name}. Tulis pesan pertama di bawah.</p>
+        ) : null}
+
+        {isGroup
+          ? groupMessages.map(message =>
+              message.sender === 'owner'
+                ? ownerBubble(message.id, message.body, message.created_at)
+                : workerBubble(
+                    message.id,
+                    message.worker_name ?? 'Pekerja',
+                    message.desk_slot,
+                    message.body,
+                    message.created_at,
+                  ),
+            )
+          : visiblePrivate.map(message =>
+              message.sender === 'owner'
+                ? ownerBubble(message.id, message.body, message.created_at)
+                : workerBubble(
+                    message.id,
+                    worker?.name ?? 'Pekerja',
+                    worker?.desk_slot,
+                    message.body,
+                    message.created_at,
+                  ),
+            )}
+
+        {optimisticVisible.map(item => ownerBubble(item.id, item.body, new Date().toISOString()))}
+
+        {waiting &&
+          (() => {
+            // Antre >60 detik tanpa diambil AI worker hampir pasti berarti
+            // worker tidak memproses (service mati/baru bangun/budget 0),
+            // bukan agent yang lambat — katakan apa adanya.
+            const stuck = roomPending.filter(
+              run => run.status !== 'running' && now - run.since > 60_000,
+            )
+            return (
+              <p className="bubble-waiting" role="status">
+                {stuck.length
+                  ? `Menunggu AI worker memproses… (${stuck.map(run => run.name).join(', ')} masih antre ` +
+                    `${Math.floor((now - Math.min(...stuck.map(run => run.since))) / 1000)} detik. ` +
+                    'Pastikan service backend berjalan dan AI_DAILY_CALL_LIMIT/AI_MONTHLY_CALL_LIMIT lebih besar dari 0.)'
+                  : `${roomPending.map(run => run.name).join(', ')} sedang membalas…`}
+              </p>
+            )
+          })()}
+      </div>
+
+      {isGroup && workers.length > 0 && (
+        <div className="mention-chips" aria-label="Sebut pekerja">
+          {workers.map(row => (
+            <button
+              key={row.id}
+              type="button"
+              className="mention-chip"
+              style={{ color: slotColor(row.desk_slot) }}
+              onClick={() => insertMention(row.name)}
+            >
+              @{row.name}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <form className="bubble-composer" onSubmit={send}>
+        <div className="message-input">
+          <textarea
+            rows={1}
+            value={text}
+            onChange={event => setText(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault()
+                event.currentTarget.form?.requestSubmit()
+              }
+            }}
+            disabled={busy || waiting || !workers.length}
+            placeholder={
+              !workers.length
+                ? 'Belum ada pekerja'
+                : isGroup
+                  ? 'Tulis pesan ke grup… sebut @Nama untuk pekerja tertentu'
+                  : `Tulis pesan untuk ${worker?.name}…`
+            }
+            aria-label="Pesan"
+          />
+          <button className="btn-primary" disabled={busy || waiting || !workers.length || !text.trim()}>
+            <IconSend size={16} /> {waiting ? 'Menunggu…' : 'Kirim'}
+          </button>
+        </div>
+        {notice && <p className="error" role="alert">{notice}</p>}
+      </form>
     </section>
   )
 }
