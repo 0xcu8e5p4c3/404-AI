@@ -26,6 +26,22 @@ async function fetchWithWakeRetry(url:string, init:RequestInit):Promise<Response
     }
   }
 }
+async function fetchWithWakeRetry(url:string, init:RequestInit):Promise<Response>{
+  try{
+    return await fetch(url,init)
+  }catch(err){
+    // Render Free bisa tidur; fetch pertama gagal "Failed to fetch" selagi
+    // server bangun. Ulangi sekali dengan Idempotency-Key yang sama agar
+    // tidak ada request ganda, lalu beri pesan yang jelas bila tetap gagal.
+    if(init.signal?.aborted)throw err
+    await new Promise(resolve=>setTimeout(resolve,3000))
+    try{
+      return await fetch(url,init)
+    }catch{
+      throw new Error('Server belum merespons (mungkin baru bangun dari tidur). Coba lagi sebentar lagi.')
+    }
+  }
+}
 export async function api<T>(path:string, token?:string, body?:unknown, signal?:AbortSignal):Promise<T>{
   const res=await fetchWithWakeRetry('/api/v1'+path,{signal,method:body===undefined?'GET':'POST',
     headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body===undefined?{}:{
