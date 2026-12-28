@@ -100,7 +100,10 @@ export class EmployeeEngine {
     let draft: Draft | null = null
     let failureReason = 'PROVIDER_UNAVAILABLE'
     try {
-      draft = await work.provider.draft(work.run.input,signal)
+      // conversation_id run adalah ID percakapan persisten aplikasi;
+      // provider mengirimnya sebagai field `user` agar Side Chat Muse
+      // yang sama dipakai ulang untuk percakapan ini.
+      draft = await work.provider.draft({ ...work.run.input, conversation_id: work.run.conversation_id }, signal)
     } catch (error) {
       // Provider sudah melakukan retry terbatas untuk error transien.
       // Simpan hanya kode alasan aman; jangan log API key/detail upstream.

@@ -8,6 +8,11 @@ export type Input = {
   history: { sender: string; body: string }[]
   text: string
   purpose?: string
+  // ID percakapan aplikasi yang persisten (nexus.conversations.id).
+  // Dikirim sebagai field `user` agar Muse2API memakai ulang Side Chat
+  // yang sama untuk percakapan ini; isolasi antar-pekerja sudah dari
+  // API key masing-masing di sisi Muse2API.
+  conversation_id?: string
 }
 
 export type Draft = { text: string; inputTokens: number; outputTokens: number }
@@ -224,6 +229,10 @@ export class Muse2ApiProvider implements DraftProvider {
     const { system, messages } = prompt(input)
     const body = JSON.stringify({
       model: this.model,
+      // Satu percakapan aplikasi = satu nilai user yang stabil = satu
+      // Side Chat Muse yang dipakai ulang. Retry memakai body yang sama,
+      // jadi nilainya tidak berubah antar-attempt.
+      ...(input.conversation_id ? { user: input.conversation_id } : {}),
       stream: false,
       max_tokens: 1600,
       messages: [{ role: 'system', content: system }, ...messages],
@@ -234,7 +243,7 @@ export class Muse2ApiProvider implements DraftProvider {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         this.log(
-          `[muse2api] request dimulai endpoint=${this.endpointLabel} model=${this.model} attempt=${attempt + 1}/2`,
+          `[muse2api] request dimulai endpoint=${this.endpointLabel} model=${this.model} user=${input.conversation_id ?? '-'} attempt=${attempt + 1}/2`,
         )
         return await this.requestOnce(body, signal)
       } catch (error) {
